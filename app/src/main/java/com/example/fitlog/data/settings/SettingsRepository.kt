@@ -1,0 +1,137 @@
+package com.example.fitlog.data.settings
+
+import android.content.Context
+import com.example.fitlog.domain.model.AppSettings
+import com.example.fitlog.domain.model.DEFAULT_GITHUB_REPO
+import com.example.fitlog.domain.model.DebtMode
+import com.example.fitlog.domain.model.ScheduleMode
+import com.example.fitlog.domain.model.ThemeChoice
+import java.time.LocalDate
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Настройки приложения в SharedPreferences с реактивным StateFlow.
+ */
+class SettingsRepository(context: Context) {
+
+    private val prefs = context.applicationContext
+        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val _settings = MutableStateFlow(load())
+    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+    fun setDebtMode(mode: DebtMode) = update { it.copy(debtMode = mode) }
+
+    fun setScheduleMode(mode: ScheduleMode) {
+        update { current ->
+            val trackingStart = if (
+                current.scheduleMode == ScheduleMode.NONE && mode != ScheduleMode.NONE
+            ) {
+                LocalDate.now().toEpochDay()
+            } else {
+                current.planTrackingStartEpochDay
+            }
+            current.copy(scheduleMode = mode, planTrackingStartEpochDay = trackingStart)
+        }
+    }
+
+    fun setTikTokPenaltyEnabled(enabled: Boolean) =
+        update { it.copy(tiktokPenaltyEnabled = enabled) }
+
+    fun setTikTokTargetExercise(exerciseId: Long) =
+        update { it.copy(tiktokTargetExerciseId = exerciseId) }
+
+    fun setTikTokRepsPerHour(reps: Int) =
+        update { it.copy(tiktokRepsPerHour = reps.coerceAtLeast(0)) }
+
+    fun setTheme(theme: ThemeChoice) = update { it.copy(theme = theme) }
+
+    fun setNotificationsEnabled(enabled: Boolean) =
+        update { it.copy(notificationsEnabled = enabled) }
+
+    fun setReminderTime(hour: Int, minute: Int) = update {
+        it.copy(
+            reminderHour = hour.coerceIn(0, 23),
+            reminderMinute = minute.coerceIn(0, 59)
+        )
+    }
+
+    fun setRemindOnRestDays(enabled: Boolean) =
+        update { it.copy(remindOnRestDays = enabled) }
+
+    fun setGithubRepo(repo: String) =
+        update { it.copy(githubRepo = repo.trim()) }
+
+    fun setLastUpdateCheck(millis: Long) =
+        update { it.copy(lastUpdateCheckMillis = millis) }
+
+    private fun update(transform: (AppSettings) -> AppSettings) {
+        val next = transform(_settings.value)
+        prefs.edit()
+            .putString(KEY_DEBT_MODE, next.debtMode.name)
+            .putString(KEY_SCHEDULE_MODE, next.scheduleMode.name)
+            .putBoolean(KEY_TIKTOK_ENABLED, next.tiktokPenaltyEnabled)
+            .putLong(KEY_TIKTOK_TARGET, next.tiktokTargetExerciseId)
+            .putInt(KEY_TIKTOK_REPS, next.tiktokRepsPerHour)
+            .putLong(KEY_TRACKING_START, next.planTrackingStartEpochDay)
+            .putString(KEY_THEME, next.theme.name)
+            .putBoolean(KEY_NOTIFICATIONS_ENABLED, next.notificationsEnabled)
+            .putInt(KEY_REMINDER_HOUR, next.reminderHour)
+            .putInt(KEY_REMINDER_MINUTE, next.reminderMinute)
+            .putBoolean(KEY_REMIND_ON_REST_DAYS, next.remindOnRestDays)
+            .putString(KEY_GITHUB_REPO, next.githubRepo)
+            .putLong(KEY_LAST_UPDATE_CHECK, next.lastUpdateCheckMillis)
+            .apply()
+        _settings.value = next
+    }
+
+    private fun load(): AppSettings {
+        val trackingStart = prefs.getLong(KEY_TRACKING_START, -1L).takeIf { it >= 0 }
+            ?: LocalDate.now().toEpochDay().also { today ->
+                prefs.edit().putLong(KEY_TRACKING_START, today).apply()
+            }
+
+        return AppSettings(
+            debtMode = prefs.getString(KEY_DEBT_MODE, null)
+                ?.let { runCatching { DebtMode.valueOf(it) }.getOrNull() }
+                ?: DebtMode.ALL_TIME,
+            scheduleMode = prefs.getString(KEY_SCHEDULE_MODE, null)
+                ?.let { runCatching { ScheduleMode.valueOf(it) }.getOrNull() }
+                ?: ScheduleMode.NONE,
+            tiktokPenaltyEnabled = prefs.getBoolean(KEY_TIKTOK_ENABLED, false),
+            tiktokTargetExerciseId = prefs.getLong(KEY_TIKTOK_TARGET, 5L),
+            tiktokRepsPerHour = prefs.getInt(KEY_TIKTOK_REPS, 10),
+            planTrackingStartEpochDay = trackingStart,
+            theme = prefs.getString(KEY_THEME, null)
+                ?.let { runCatching { ThemeChoice.valueOf(it) }.getOrNull() }
+                ?: ThemeChoice.SYSTEM,
+            notificationsEnabled = prefs.getBoolean(KEY_NOTIFICATIONS_ENABLED, false),
+            reminderHour = prefs.getInt(KEY_REMINDER_HOUR, 19),
+            reminderMinute = prefs.getInt(KEY_REMINDER_MINUTE, 0),
+            remindOnRestDays = prefs.getBoolean(KEY_REMIND_ON_REST_DAYS, false),
+            githubRepo = prefs.getString(KEY_GITHUB_REPO, null)
+                ?.takeUnless { it.isBlank() || it == "your_username/FitLog" }
+                ?: DEFAULT_GITHUB_REPO,
+            lastUpdateCheckMillis = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L)
+        )
+    }
+
+    companion object {
+        private const val PREFS_NAME = "fitlog_settings"
+        private const val KEY_DEBT_MODE = "debt_mode"
+        private const val KEY_SCHEDULE_MODE = "schedule_mode"
+        private const val KEY_TIKTOK_ENABLED = "tiktok_enabled"
+        private const val KEY_TIKTOK_TARGET = "tiktok_target_exercise"
+        private const val KEY_TIKTOK_REPS = "tiktok_reps_per_hour"
+        private const val KEY_TRACKING_START = "plan_tracking_start"
+        private const val KEY_THEME = "theme"
+        private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
+        private const val KEY_REMINDER_HOUR = "reminder_hour"
+        private const val KEY_REMINDER_MINUTE = "reminder_minute"
+        private const val KEY_REMIND_ON_REST_DAYS = "remind_on_rest_days"
+        private const val KEY_GITHUB_REPO = "github_repo"
+        private const val KEY_LAST_UPDATE_CHECK = "last_update_check"
+    }
+}

@@ -1,0 +1,76 @@
+package com.example.fitlog.di
+
+import android.content.Context
+import com.example.fitlog.data.backup.BackupRepository
+import com.example.fitlog.data.local.AppDatabase
+import com.example.fitlog.data.repository.NotificationRepository
+import com.example.fitlog.data.repository.PlanRepository
+import com.example.fitlog.data.repository.WorkoutRepository
+import com.example.fitlog.data.settings.SettingsRepository
+import com.example.fitlog.data.update.AppUpdateManager
+import com.example.fitlog.data.usage.ScreenTimeTracker
+import com.example.fitlog.domain.usecase.CalculateDebtUseCase
+import com.example.fitlog.domain.usecase.CalculateTikTokPenaltyUseCase
+import com.example.fitlog.domain.usecase.ImportTextUseCase
+import com.example.fitlog.remind.ReminderContentFactory
+import com.example.fitlog.remind.ReminderNotifier
+import com.example.fitlog.remind.ReminderScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** Простой ручной DI-контейнер приложения. */
+class AppContainer(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val database: AppDatabase = AppDatabase.getInstance(appContext)
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val settingsRepository = SettingsRepository(appContext)
+    val appUpdateManager = AppUpdateManager(appContext, settingsRepository)
+    val workoutRepository = WorkoutRepository(database)
+    val screenTimeTracker = ScreenTimeTracker(appContext)
+    val calculateDebtUseCase = CalculateDebtUseCase()
+    val calculateTikTokPenaltyUseCase = CalculateTikTokPenaltyUseCase()
+    val planRepository = PlanRepository(
+        database = database,
+        settingsRepository = settingsRepository,
+        calculatePenalty = calculateTikTokPenaltyUseCase
+    )
+    val importTextUseCase = ImportTextUseCase(
+        catalogProvider = { workoutRepository.catalog() }
+    )
+    val backupRepository = BackupRepository(database, settingsRepository)
+    val notificationRepository = NotificationRepository(database.notificationPhraseDao())
+    val reminderNotifier = ReminderNotifier(appContext)
+    val reminderScheduler = ReminderScheduler(appContext, settingsRepository)
+    val reminderContentFactory = ReminderContentFactory(
+        workoutRepository = workoutRepository,
+        planRepository = planRepository,
+        settingsRepository = settingsRepository,
+        calculateDebt = calculateDebtUseCase,
+        calculatePenalty = calculateTikTokPenaltyUseCase,
+        notificationRepository = notificationRepository
+    )
+
+    /** Счётчик запросов «открыть Сегодня» из уведомления. */
+    val openTodayRequests = MutableStateFlow(0)
+
+    fun requestOpenToday() {
+        openTodayRequests.update { it + 1 }
+    }
+
+    init {
+        // Досоздаём пропущенные плановые дни при запуске приложения.
+        applicationScope.launch {
+            planRepository.fillMissedPlans(screenTimeTracker)
+        }
+        reminderNotifier.ensureChannel()
+        if (settingsRepository.settings.value.notificationsEnabled) {
+            reminderScheduler.schedule()
+        }
+    }
+}

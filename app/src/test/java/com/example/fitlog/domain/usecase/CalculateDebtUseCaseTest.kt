@@ -1,0 +1,359 @@
+package com.example.fitlog.domain.usecase
+
+import com.example.fitlog.domain.model.DayStatus
+import com.example.fitlog.domain.model.DebtMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+class CalculateDebtUseCaseTest {
+
+    private val useCase = CalculateDebtUseCase()
+
+    private fun entry(
+        id: Long,
+        day: Long,
+        exerciseId: Long = 1,
+        done: Int?,
+        planned: Int?,
+        applied: List<Int> = emptyList(),
+        rawLine: String = ""
+    ) = DebtEntry(
+        id = id,
+        dayEpochDay = day,
+        exerciseId = exerciseId,
+        done = done,
+        planned = planned,
+        debtApplied = applied,
+        rawLine = rawLine
+    )
+
+    @Test
+    fun `under performance increases debt`() {
+        val result = useCase(listOf(entry(1, 1, done = 45, planned = 60)))
+        assertEquals(15, result.byExercise[1])
+        assertEquals(15, result.total)
+    }
+
+    @Test
+    fun `excess without brackets repays debt automatically`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 45, planned = 60), // долг 15
+                entry(2, 2, done = 100, planned = 40) // excess 60 -> applied 15
+            )
+        )
+        assertEquals(0, result.byExercise[1])
+    }
+
+    @Test
+    fun `explicit brackets limit automatic repayment`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 0, planned = 100), // долг 100
+                entry(2, 2, done = 100, planned = 40, applied = listOf(10)) // excess 60, скобки 10
+            )
+        )
+        assertEquals(90, result.byExercise[1])
+    }
+
+    @Test
+    fun `automatic repayment closes deficit days FIFO`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 0, planned = 30),
+                entry(2, 2, done = 0, planned = 20),
+                entry(3, 3, done = 100, planned = 40) // excess 60 -> applied 50
+            )
+        )
+        assertEquals(DayStatus.CLOSED, result.autoDayStatuses[1])
+        assertEquals(DayStatus.CLOSED, result.autoDayStatuses[2])
+        assertEquals(0, result.byExercise[1])
+    }
+
+    @Test
+    fun `excess with brackets reduces debt`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 45, planned = 60), // долг 15
+                entry(2, 2, done = 80, planned = 40, applied = listOf(30))
+            )
+        )
+        assertEquals(0, result.byExercise[1])
+    }
+
+    @Test
+    fun `applied is capped by excess`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 0, planned = 100), // долг 100
+                entry(2, 2, done = 50, planned = 40, applied = listOf(30)) // excess 10
+            )
+        )
+        assertEquals(90, result.byExercise[1])
+    }
+
+    @Test
+    fun `applied is capped by current debt`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 0, planned = 5), // долг 5
+                entry(2, 2, done = 100, planned = 40, applied = listOf(30))
+            )
+        )
+        assertEquals(0, result.byExercise[1])
+        assertTrue(result.byExercise.values.all { it >= 0 })
+    }
+
+    @Test
+    fun `multiple brackets are summed`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 0, planned = 100),
+                entry(2, 2, done = 80, planned = 40, applied = listOf(20, 20))
+            )
+        )
+        assertEquals(60, result.byExercise[1])
+    }
+
+    @Test
+    fun `entry without plan does not change debt`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 0, planned = 20),
+                entry(2, 2, done = 50, planned = null)
+            )
+        )
+        assertEquals(20, result.byExercise[1])
+    }
+
+    @Test
+    fun `entry without done does not change debt`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 0, planned = 20),
+                entry(2, 2, done = null, planned = 50)
+            )
+        )
+        assertEquals(20, result.byExercise[1])
+    }
+
+    @Test
+    fun `debt is calculated independently per exercise`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, exerciseId = 1, done = 0, planned = 10),
+                entry(2, 1, exerciseId = 2, done = 0, planned = 20),
+                entry(3, 2, exerciseId = 1, done = 5, planned = 20)
+            )
+        )
+        assertEquals(25, result.byExercise[1])
+        assertEquals(20, result.byExercise[2])
+        assertEquals(45, result.total)
+    }
+
+    @Test
+    fun `entries are processed chronologically regardless of input order`() {
+        val entries = listOf(
+            entry(3, 3, done = 100, planned = 40, applied = listOf(30)),
+            entry(2, 2, done = 0, planned = 50),
+            entry(1, 1, done = 45, planned = 60)
+        )
+
+        // Хронологически: 15 -> 65 -> applied = min(30, 60, 65) = 30 => 35.
+        val result = useCase(entries)
+        assertEquals(35, result.byExercise[1])
+    }
+
+    @Test
+    fun `real example from notes`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 45, planned = 60), // 15
+                entry(2, 2, done = 0, planned = 50), // 65
+                entry(3, 3, done = 50, planned = 40, applied = listOf(10)), // 55
+                entry(4, 4, done = 110, planned = 40, applied = listOf(55)) // 0
+            )
+        )
+        assertEquals(0, result.byExercise[1])
+    }
+
+    @Test
+    fun `equal done and planned changes nothing`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 10, planned = 20),
+                entry(2, 2, done = 40, planned = 40)
+            )
+        )
+        assertEquals(10, result.byExercise[1])
+    }
+
+    // ------------------------------------------------------- FIFO-статусы
+
+    @Test
+    fun `day with unmet plan gets open status`() {
+        val result = useCase(listOf(entry(1, 1, done = 0, planned = 50)))
+
+        assertEquals(DayStatus.OPEN, result.autoDayStatuses[1])
+    }
+
+    @Test
+    fun `day with met plan has no auto status`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 40, planned = 40),
+                entry(2, 2, done = 60, planned = 20)
+            )
+        )
+
+        assertTrue(result.autoDayStatuses.isEmpty())
+    }
+
+    @Test
+    fun `day is closed when its deficit is fully repaid`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 0, planned = 50),
+                entry(2, 2, done = 100, planned = 40, applied = listOf(50))
+            )
+        )
+
+        assertEquals(DayStatus.CLOSED, result.autoDayStatuses[1])
+    }
+
+    @Test
+    fun `day stays open when its deficit is partially repaid`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 0, planned = 50),
+                entry(2, 2, done = 100, planned = 40, applied = listOf(20))
+            )
+        )
+
+        assertEquals(DayStatus.OPEN, result.autoDayStatuses[1])
+    }
+
+    @Test
+    fun `repayment closes oldest deficits first`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 0, planned = 30),
+                entry(2, 2, done = 0, planned = 20),
+                entry(3, 3, done = 100, planned = 40, applied = listOf(40))
+            )
+        )
+
+        assertEquals(DayStatus.CLOSED, result.autoDayStatuses[1])
+        assertEquals(DayStatus.OPEN, result.autoDayStatuses[2])
+        assertEquals(10, result.byExercise[1])
+    }
+
+    @Test
+    fun `day with several exercises is open while any deficit remains`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, exerciseId = 1, done = 0, planned = 10),
+                entry(2, 1, exerciseId = 2, done = 0, planned = 20),
+                entry(3, 2, exerciseId = 1, done = 100, planned = 90, applied = listOf(10))
+            )
+        )
+
+        assertEquals(DayStatus.OPEN, result.autoDayStatuses[1])
+    }
+
+    @Test
+    fun `history contains deficit and repayment events`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 0, planned = 30, rawLine = "0/30"),
+                entry(2, 2, done = 130, planned = 90, applied = listOf(30), rawLine = "130/90 (30)")
+            )
+        )
+
+        val events = result.history[1].orEmpty()
+        assertEquals(2, events.size)
+        assertEquals(DebtEventKind.DEFICIT, events[0].kind)
+        assertEquals(30, events[0].amount)
+        assertEquals(DebtEventKind.REPAYMENT, events[1].kind)
+        assertEquals(30, events[1].amount)
+        assertEquals(listOf(1L), events[1].closedDayEpochDays)
+    }
+
+    // ------------------------------------------------------ понедельный режим
+
+    @Test
+    fun `weekly mode burns previous week debt`() {
+        val monday1 = LocalDate.of(2026, 1, 5)
+        val monday2 = LocalDate.of(2026, 1, 12)
+        val entries = listOf(
+            entry(1, monday1.toEpochDay(), done = 0, planned = 30),
+            entry(2, monday2.toEpochDay(), done = 0, planned = 10),
+            entry(3, monday2.plusDays(1).toEpochDay(), done = 100, planned = 40)
+        )
+
+        val weekly = useCase(entries, DebtMode.WEEKLY, until = monday2.plusDays(1))
+        assertEquals(0, weekly.byExercise[1])
+        assertEquals(DayStatus.OPEN, weekly.autoDayStatuses[monday1.toEpochDay()])
+        assertEquals(DayStatus.CLOSED, weekly.autoDayStatuses[monday2.toEpochDay()])
+
+        val allTime = useCase(entries)
+        assertEquals(DayStatus.CLOSED, allTime.autoDayStatuses[monday1.toEpochDay()])
+    }
+
+    @Test
+    fun `weekly mode returns only current week debt`() {
+        val monday1 = LocalDate.of(2026, 1, 5)
+        val monday2 = LocalDate.of(2026, 1, 12)
+        val entries = listOf(entry(1, monday1.toEpochDay(), done = 0, planned = 50))
+
+        val weekly = useCase(entries, DebtMode.WEEKLY, until = monday2)
+        assertEquals(0, weekly.byExercise[1] ?: 0)
+        assertEquals(DayStatus.OPEN, weekly.autoDayStatuses[monday1.toEpochDay()])
+
+        val allTime = useCase(entries)
+        assertEquals(50, allTime.byExercise[1])
+    }
+
+    @Test
+    fun `weekly mode respects until inside current week`() {
+        val monday = LocalDate.of(2026, 1, 5)
+        val entries = listOf(
+            entry(1, monday.toEpochDay(), done = 0, planned = 20),
+            entry(2, monday.plusDays(2).toEpochDay(), done = 100, planned = 40)
+        )
+
+        val untilTuesday = useCase(entries, DebtMode.WEEKLY, until = monday.plusDays(1))
+        assertEquals(20, untilTuesday.byExercise[1])
+
+        val untilWednesday = useCase(entries, DebtMode.WEEKLY, until = monday.plusDays(2))
+        assertEquals(0, untilWednesday.byExercise[1])
+    }
+
+    @Test
+    fun `weekly mode does not carry sunday deficit into monday`() {
+        val sunday = LocalDate.of(2026, 1, 11)
+        val monday = LocalDate.of(2026, 1, 12)
+        val entries = listOf(
+            entry(1, sunday.toEpochDay(), done = 0, planned = 10),
+            entry(2, monday.toEpochDay(), done = 100, planned = 40)
+        )
+
+        val weekly = useCase(entries, DebtMode.WEEKLY, until = monday)
+        assertEquals(0, weekly.byExercise[1])
+        assertEquals(DayStatus.OPEN, weekly.autoDayStatuses[sunday.toEpochDay()])
+    }
+
+    @Test
+    fun `weekly status can be closed before sunday`() {
+        val monday = LocalDate.of(2026, 1, 5)
+        val entries = listOf(
+            entry(1, monday.toEpochDay(), done = 0, planned = 30),
+            entry(2, monday.plusDays(1).toEpochDay(), done = 100, planned = 40)
+        )
+
+        val weekly = useCase(entries, DebtMode.WEEKLY, until = monday.plusDays(1))
+        assertEquals(DayStatus.CLOSED, weekly.autoDayStatuses[monday.toEpochDay()])
+    }
+}

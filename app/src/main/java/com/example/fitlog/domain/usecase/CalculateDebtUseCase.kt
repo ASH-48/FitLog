@@ -1,0 +1,222 @@
+package com.example.fitlog.domain.usecase
+
+import com.example.fitlog.domain.model.DayStatus
+import com.example.fitlog.domain.model.DebtMode
+import com.example.fitlog.domain.model.EntryRecord
+import java.time.LocalDate
+
+/** Минимальные данные записи, нужные для расчёта долга. */
+data class DebtEntry(
+    val id: Long,
+    val dayEpochDay: Long,
+    val exerciseId: Long?,
+    val done: Int?,
+    val planned: Int?,
+    val debtApplied: List<Int> = emptyList(),
+    val rawLine: String = ""
+)
+
+fun EntryRecord.toDebtEntry(): DebtEntry = DebtEntry(
+    id = id,
+    dayEpochDay = dayEpochDay,
+    exerciseId = exerciseId,
+    done = done,
+    planned = planned,
+    debtApplied = debtApplied,
+    rawLine = rawLine
+)
+
+enum class DebtEventKind { DEFICIT, REPAYMENT }
+
+/** Одно событие истории долга: начисление дефицита или его погашение. */
+data class DebtEvent(
+    val dayEpochDay: Long,
+    val entryId: Long,
+    val kind: DebtEventKind,
+    val amount: Int,
+    val debtAfter: Int,
+    val rawLine: String,
+    val closedDayEpochDays: List<Long> = emptyList()
+)
+
+data class DebtResult(
+    val byExercise: Map<Long, Int> = emptyMap(),
+    /** Авто-статусы только для дней, где был невыполненный план. */
+    val autoDayStatuses: Map<Long, DayStatus> = emptyMap(),
+    val history: Map<Long, List<DebtEvent>> = emptyMap()
+) {
+    val total: Int get() = byExercise.values.sum()
+}
+
+/**
+ * Считает долг отдельно по каждому упражнению в хронологическом порядке (FIFO):
+ *  - planned == null или done == null  -> долг не меняется;
+ *  - done < planned                   -> в очередь дефицитов дня добавляется (planned - done);
+ *  - done > planned                   -> excess = done - planned,
+ *    requested = sum(debtApplied) при явных скобках, иначе весь excess,
+ *    applied = min(requested, excess, текущий долг).
+ *    applied списывается из САМЫХ СТАРЫХ дефицитов очереди.
+ *    Остаток excess безвозвратно сгорает.
+ *
+ * После прогона истории по каждому дню с дефицитом:
+ *  - все дефициты дня погашены -> CLOSED (✅);
+ *  - остался хотя бы один непогашенный -> OPEN (⭕).
+ *
+ * В режиме [DebtMode.WEEKLY] каждая календарная неделя (Пн–Вс) считается
+ * отдельным сегментом с нуля: долги прошлых недель сгорают в понедельник,
+ * а [byExercise] содержит долг недели, в которую попадает [until].
+ */
+class CalculateDebtUseCase {
+
+    operator fun invoke(
+        entries: List<DebtEntry>,
+        mode: DebtMode = DebtMode.ALL_TIME,
+        until: LocalDate? = null
+    ): DebtResult {
+        val sorted = entries
+            .filter { it.exerciseId != null && it.done != null && it.planned != null }
+            .sortedWith(compareBy({ it.dayEpochDay }, { it.id }))
+
+        val limit = until?.toEpochDay() ?: Long.MAX_VALUE
+        val limited = sorted.filter { it.dayEpochDay <= limit }
+
+        return when (mode) {
+            DebtMode.ALL_TIME -> runSegment(limited)
+            DebtMode.WEEKLY -> runWeekly(limited, until ?: LocalDate.now())
+        }
+    }
+
+    private fun runWeekly(entries: List<DebtEntry>, until: LocalDate): DebtResult {
+        val currentWeekStart = weekStart(until)
+        val groups = entries.groupBy { weekStart(LocalDate.ofEpochDay(it.dayEpochDay)) }
+
+        val statuses = mutableMapOf<Long, DayStatus>()
+        val history = mutableMapOf<Long, MutableList<DebtEvent>>()
+        var currentWeekDebts: Map<Long, Int> = emptyMap()
+
+        groups.toSortedMap().forEach { (weekStart, weekEntries) ->
+            val segment = runSegment(weekEntries)
+            statuses.putAll(segment.autoDayStatuses)
+            segment.history.forEach { (exerciseId, events) ->
+                history.getOrPut(exerciseId) { mutableListOf() } += events
+            }
+            if (weekStart == currentWeekStart) {
+                currentWeekDebts = segment.byExercise
+            }
+        }
+
+        return DebtResult(
+            byExercise = currentWeekDebts,
+            autoDayStatuses = statuses,
+            history = history.mapValues { (_, events) -> events.toList() }
+        )
+    }
+
+    private fun runSegment(entries: List<DebtEntry>): DebtResult {
+        val queues = mutableMapOf<Long, ArrayDeque<DeficitNode>>()
+        val allDeficits = mutableMapOf<Long, MutableList<DeficitNode>>()
+        val history = mutableMapOf<Long, MutableList<DebtEvent>>()
+        val runningDebt = mutableMapOf<Long, Int>()
+
+        for (entry in entries) {
+            val exerciseId = entry.exerciseId ?: continue
+            val done = entry.done ?: continue
+            val planned = entry.planned ?: continue
+            val queue = queues.getOrPut(exerciseId) { ArrayDeque() }
+            var debt = runningDebt.getOrDefault(exerciseId, 0)
+
+            when {
+                done < planned -> {
+                    val node = DeficitNode(
+                        entryId = entry.id,
+                        dayEpochDay = entry.dayEpochDay,
+                        amount = planned - done
+                    )
+                    queue.addLast(node)
+                    allDeficits.getOrPut(exerciseId) { mutableListOf() } += node
+                    debt += node.amount
+                    history.getOrPut(exerciseId) { mutableListOf() } += DebtEvent(
+                        dayEpochDay = entry.dayEpochDay,
+                        entryId = entry.id,
+                        kind = DebtEventKind.DEFICIT,
+                        amount = node.amount,
+                        debtAfter = debt,
+                        rawLine = entry.rawLine
+                    )
+                }
+
+                done > planned -> {
+                    val excess = done - planned
+                    // Явные скобки из блокнота ограничивают погашение,
+                    // обычный ввод в приложении (скобок нет) гасит долг автоматически.
+                    val requested = if (entry.debtApplied.isNotEmpty()) {
+                        entry.debtApplied.sum()
+                    } else {
+                        excess
+                    }
+                    var toApply = minOf(requested, excess, debt)
+                    val appliedTotal = toApply
+                    val closedDays = mutableListOf<Long>()
+
+                    while (toApply > 0 && queue.isNotEmpty()) {
+                        val oldest = queue.first()
+                        val applied = minOf(toApply, oldest.outstanding)
+                        oldest.repaid += applied
+                        toApply -= applied
+                        if (oldest.isClosed) {
+                            closedDays += oldest.dayEpochDay
+                            queue.removeFirst()
+                        }
+                    }
+
+                    if (appliedTotal > 0) {
+                        debt -= appliedTotal
+                        history.getOrPut(exerciseId) { mutableListOf() } += DebtEvent(
+                            dayEpochDay = entry.dayEpochDay,
+                            entryId = entry.id,
+                            kind = DebtEventKind.REPAYMENT,
+                            amount = appliedTotal,
+                            debtAfter = debt,
+                            rawLine = entry.rawLine,
+                            closedDayEpochDays = closedDays.distinct()
+                        )
+                    }
+                }
+            }
+
+            runningDebt[exerciseId] = debt
+        }
+
+        val byExercise = queues.mapValues { (_, queue) ->
+            queue.sumOf { it.outstanding }
+        }
+
+        val dayHasOutstanding = mutableMapOf<Long, Boolean>()
+        allDeficits.values.flatten().forEach { node ->
+            dayHasOutstanding[node.dayEpochDay] =
+                dayHasOutstanding.getOrDefault(node.dayEpochDay, false) || !node.isClosed
+        }
+        val autoStatuses = dayHasOutstanding.mapValues { (_, hasOutstanding) ->
+            if (hasOutstanding) DayStatus.OPEN else DayStatus.CLOSED
+        }
+
+        return DebtResult(
+            byExercise = byExercise,
+            autoDayStatuses = autoStatuses,
+            history = history.mapValues { (_, events) -> events.toList() }
+        )
+    }
+
+    private fun weekStart(date: LocalDate): LocalDate =
+        date.minusDays((date.dayOfWeek.value - 1).toLong())
+
+    private class DeficitNode(
+        val entryId: Long,
+        val dayEpochDay: Long,
+        val amount: Int,
+        var repaid: Int = 0
+    ) {
+        val outstanding: Int get() = amount - repaid
+        val isClosed: Boolean get() = repaid >= amount
+    }
+}

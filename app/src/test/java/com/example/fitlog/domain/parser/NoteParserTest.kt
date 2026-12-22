@@ -1,0 +1,396 @@
+package com.example.fitlog.domain.parser
+
+import com.example.fitlog.domain.model.DayStatus
+import com.example.fitlog.domain.model.Exercise
+import com.example.fitlog.domain.model.ExerciseCatalog
+import com.example.fitlog.domain.model.ExerciseUnit
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume
+import org.junit.Test
+import java.time.LocalDate
+
+class NoteParserTest {
+
+    private val catalog = testCatalog()
+
+    @Test
+    fun `parses date and entry`() {
+        val result = NoteParser(catalog).parse(
+            """
+            26.12
+            60/60 биц
+            """.trimIndent()
+        )
+
+        assertEquals(1, result.days.size)
+        val day = result.days.single()
+        assertEquals(LocalDate.of(2025, 12, 26), day.date)
+        val entry = day.entries.single()
+        assertEquals(60, entry.done)
+        assertEquals(60, entry.planned)
+        assertEquals(1L, entry.exerciseId)
+        assertTrue(result.unrecognizedLines.isEmpty())
+    }
+
+    @Test
+    fun `year rolls over when month decreases`() {
+        val result = NoteParser(catalog).parse(
+            """
+            31.12
+            10
+            01.01
+            20
+            """.trimIndent()
+        )
+
+        assertEquals(
+            listOf(LocalDate.of(2025, 12, 31), LocalDate.of(2026, 1, 1)),
+            result.days.map { it.date }
+        )
+    }
+
+    @Test
+    fun `single number has no plan`() {
+        val entry = NoteParser(catalog).parse(
+            """
+            26.12
+            20
+            """.trimIndent()
+        ).days.single().entries.single()
+
+        assertEquals(20, entry.done)
+        assertNull(entry.planned)
+    }
+
+    @Test
+    fun `slash without done means zero done`() {
+        val entry = NoteParser(catalog).parse(
+            """
+            26.12
+            /60
+            """.trimIndent()
+        ).days.single().entries.single()
+
+        assertEquals(0, entry.done)
+        assertEquals(60, entry.planned)
+    }
+
+    @Test
+    fun `brackets become debt applied`() {
+        val entry = NoteParser(catalog).parse(
+            """
+            26.12
+            80/40 (20)(20)
+            """.trimIndent()
+        ).days.single().entries.single()
+
+        assertEquals(80, entry.done)
+        assertEquals(40, entry.planned)
+        assertEquals(listOf(20, 20), entry.debtApplied)
+    }
+
+    @Test
+    fun `aliases map to exercises`() {
+        val result = NoteParser(catalog).parse(
+            """
+            26.12
+            10т
+            20 от
+            15 бр
+            20п
+            5 гт
+            30 биц
+            20 триц
+            20 г
+            """.trimIndent()
+        )
+
+        val exerciseIds = result.days.single().entries.map { it.exerciseId }
+        assertEquals(listOf(3L, 5L, 6L, 4L, 1L, 1L, 2L, 1L), exerciseIds)
+    }
+
+    @Test
+    fun `default exercise changes on June fifth`() {
+        val before = NoteParser(catalog).parse(
+            """
+            04.06
+            10
+            """.trimIndent()
+        ).days.single().entries.single()
+        assertEquals(1L, before.exerciseId)
+        assertTrue(before.usedDefaultExercise)
+
+        val after = NoteParser(catalog).parse(
+            """
+            05.06
+            10
+            """.trimIndent()
+        ).days.single().entries.single()
+        assertEquals(5L, after.exerciseId)
+        assertTrue(after.usedDefaultExercise)
+    }
+
+    @Test
+    fun `day only date reuses previous month and is marked ambiguous`() {
+        val result = NoteParser(catalog).parse(
+            """
+            03.01
+            10
+            05
+            20
+            """.trimIndent()
+        )
+
+        val second = result.days[1]
+        assertEquals(LocalDate.of(2025, 1, 5), second.date)
+        assertTrue(second.ambiguousDate)
+        assertFalse(result.days[0].ambiguousDate)
+    }
+
+    @Test
+    fun `status markers belong to the whole day`() {
+        val result = NoteParser(catalog).parse(
+            """
+            27.12 ✅
+            45/60 биц
+            16.01
+            90/20(10)(10)⭕
+            """.trimIndent()
+        )
+
+        assertEquals(DayStatus.CLOSED, result.days[0].status)
+        assertEquals(DayStatus.OPEN, result.days[1].status)
+        // Маркер не меняет математику записи.
+        assertEquals(90, result.days[1].entries.single().done)
+        assertEquals(20, result.days[1].entries.single().planned)
+        assertEquals(listOf(10, 10), result.days[1].entries.single().debtApplied)
+    }
+
+    @Test
+    fun `range creates stub days with note`() {
+        val result = NoteParser(catalog).parse(
+            """
+            10-15.06 сборы
+            """.trimIndent()
+        )
+
+        assertEquals(6, result.days.size)
+        assertEquals(
+            (10..15).map { LocalDate.of(2025, 6, it) },
+            result.days.map { it.date }
+        )
+        assertTrue(result.days.all { it.note == "сборы" })
+    }
+
+    @Test
+    fun `note without digits attaches to current day`() {
+        val result = NoteParser(catalog).parse(
+            """
+            26.12
+            Очень много
+            """.trimIndent()
+        )
+
+        assertEquals("Очень много", result.days.single().note)
+    }
+
+    @Test
+    fun `note after range attaches to last day of range`() {
+        val result = NoteParser(catalog).parse(
+            """
+            10-15.06 сборы
+            Очень много
+            """.trimIndent()
+        )
+
+        val last = result.days.last()
+        assertEquals(LocalDate.of(2025, 6, 15), last.date)
+        assertEquals("сборы; Очень много", last.note)
+    }
+
+    @Test
+    fun `unrecognized line is reported`() {
+        val result = NoteParser(catalog).parse(
+            """
+            26.12
+            20 хз
+            """.trimIndent()
+        )
+
+        assertEquals(1, result.unrecognizedLines.size)
+        assertEquals("20 хз", result.unrecognizedLines.single().rawLine)
+    }
+
+    @Test
+    fun `date only creates stub day`() {
+        val result = NoteParser(catalog).parse("06.03")
+
+        val day = result.days.single()
+        assertEquals(LocalDate.of(2025, 3, 6), day.date)
+        assertTrue(day.entries.isEmpty())
+    }
+
+    @Test
+    fun `repeated date merges entries`() {
+        val result = NoteParser(catalog).parse(
+            """
+            26.12
+            60/60
+            26.12
+            40/40
+            """.trimIndent()
+        )
+
+        assertEquals(1, result.days.size)
+        assertEquals(2, result.days.single().entries.size)
+    }
+
+    @Test
+    fun `zero width characters are normalized`() {
+        val result = NoteParser(catalog).parse(
+            "\u200E26.12\n\u200E60/60 биц"
+        )
+
+        val day = result.days.single()
+        assertEquals(1, day.entries.size)
+        assertEquals(LocalDate.of(2025, 12, 26), day.date)
+    }
+
+    @Test
+    fun `parser stops at thinking marker`() {
+        val result = NoteParser(catalog).parse(
+            """
+            26.12
+            20
+            [Thinking]
+            User: это уже не дневник
+            30.12
+            40
+            """.trimIndent()
+        )
+
+        assertEquals(1, result.days.size)
+        assertEquals(LocalDate.of(2025, 12, 26), result.days.single().date)
+    }
+
+    @Test
+    fun `year rollover is not reset by later dates`() {
+        val result = NoteParser(catalog).parse(
+            """
+            31.12
+            10
+            01.01
+            20
+            02.01
+            30
+            15.06
+            40
+            """.trimIndent()
+        )
+
+        assertEquals(
+            listOf(
+                LocalDate.of(2025, 12, 31),
+                LocalDate.of(2026, 1, 1),
+                LocalDate.of(2026, 1, 2),
+                LocalDate.of(2026, 6, 15)
+            ),
+            result.days.map { it.date }
+        )
+    }
+
+    @Test
+    fun `kilometers accept decimal values`() {
+        val result = NoteParser(catalog).parse(
+            """
+            26.12
+            2.5 бег
+            4/5 бег (0.5)
+            """.trimIndent()
+        )
+
+        val entries = result.days.single().entries
+        assertEquals(25, entries[0].done)
+        assertEquals(40, entries[1].done)
+        assertEquals(50, entries[1].planned)
+        assertEquals(listOf(5), entries[1].debtApplied)
+    }
+
+    @Test
+    fun `decimal is rejected for reps`() {
+        val result = NoteParser(catalog).parse("26.12\n2.5 биц")
+
+        assertEquals(1, result.unrecognizedLines.size)
+    }
+
+    @Test
+    fun `exercise name works as alias`() {
+        val entry = NoteParser(catalog).parse("26.12\n30 Планка")
+            .days.single().entries.single()
+
+        assertEquals(8L, entry.exerciseId)
+        assertEquals(30, entry.done)
+    }
+
+    @Test
+    fun `invalid date is reported and does not crash`() {
+        val result = NoteParser(catalog).parse("31.13")
+
+        assertTrue(result.days.isEmpty())
+        assertEquals(1, result.unrecognizedLines.size)
+    }
+
+    @Test
+    fun `parses real training diary from notes`() {
+        val resource = javaClass.classLoader?.getResource("training_notes.txt")
+        Assume.assumeNotNull(resource)
+        val result = NoteParser(catalog).parse(resource!!.readText())
+
+        assertTrue("unrecognized: ${result.unrecognizedLines}", result.unrecognizedLines.isEmpty())
+        assertEquals(LocalDate.of(2025, 12, 26), result.days.first().date)
+        assertEquals(LocalDate.of(2026, 12, 20), result.days.last().date)
+
+        val firstDay = result.days.first { it.date == LocalDate.of(2025, 12, 26) }
+        val firstEntry = firstDay.entries.single()
+        assertEquals(1L, firstEntry.exerciseId)
+        assertEquals(60, firstEntry.done)
+        assertEquals(60, firstEntry.planned)
+
+        val newYear = result.days.first { it.date == LocalDate.of(2026, 1, 1) }
+        assertTrue(newYear.entries.any { it.done == 0 && it.planned == 60 })
+
+        val camp = result.days.filter {
+            it.date.year == 2026 && it.date.monthValue == 6 && it.date.dayOfMonth in 10..15
+        }
+        assertEquals(6, camp.size)
+        assertTrue(camp.all { it.note?.contains("сборы") == true })
+        assertEquals("сборы; Очень много", camp.last().note)
+    }
+
+    private fun testCatalog(): ExerciseCatalog {
+        val defaultFrom = LocalDate.of(2025, 6, 4).toEpochDay()
+        val exercises = listOf(
+            Exercise(1, "Бицепс с гантелями", defaultFrom, true, 1),
+            Exercise(2, "Трицепс", sortOrder = 2),
+            Exercise(3, "Турник", sortOrder = 3),
+            Exercise(4, "Пресс", sortOrder = 4),
+            Exercise(5, "Отжимания", defaultFrom, false, 5),
+            Exercise(6, "Брусья", sortOrder = 6),
+            Exercise(7, "Бег", sortOrder = 7, unit = ExerciseUnit.KILOMETERS),
+            Exercise(8, "Планка", sortOrder = 8, unit = ExerciseUnit.SECONDS)
+        )
+        val aliases = listOf(
+            "биц" to 1L, "б" to 1L, "гт" to 1L, "г" to 1L,
+            "тр" to 2L, "триц" to 2L,
+            "т" to 3L,
+            "п" to 4L,
+            "о" to 5L, "от" to 5L,
+            "бр" to 6L,
+            "бег" to 7L
+        )
+        return ExerciseCatalog.from(exercises, aliases)
+    }
+}

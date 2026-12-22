@@ -1,0 +1,19 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+/build
+/app/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+.DS_Store
+/dist
+*.apk
+*.aab
+.kotlin/
+
+# Личный дневник тренировок не публикуем.
+# Интеграционный тест пропускается, если файла нет.
+/app/src/test/resources/training_notes.txt
