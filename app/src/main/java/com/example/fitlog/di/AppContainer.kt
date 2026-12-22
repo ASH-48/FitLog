@@ -30,7 +30,7 @@ class AppContainer(context: Context) {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val settingsRepository = SettingsRepository(appContext)
-    val appUpdateManager = AppUpdateManager(appContext, settingsRepository)
+    val appUpdateManager = AppUpdateManager(appContext)
     val workoutRepository = WorkoutRepository(database)
     val screenTimeTracker = ScreenTimeTracker(appContext)
     val calculateDebtUseCase = CalculateDebtUseCase()

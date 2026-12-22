@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class UpdateUiState(
-    val repo: String = "",
     val currentVersion: String = BuildConfig.VERSION_NAME,
     val isChecking: Boolean = false,
     val downloading: Boolean = false,
@@ -31,9 +30,7 @@ class UpdateViewModel(
     private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(
-        UpdateUiState(repo = settingsRepository.settings.value.githubRepo)
-    )
+    private val _uiState = MutableStateFlow(UpdateUiState())
     val uiState: StateFlow<UpdateUiState> = _uiState.asStateFlow()
 
     private var downloadedFile: File? = null
@@ -43,24 +40,16 @@ class UpdateViewModel(
         val settings = settingsRepository.settings.value
         val now = System.currentTimeMillis()
         if (now - settings.lastUpdateCheckMillis < DAY_MILLIS) return
-        if (settings.githubRepo.substringBefore('/') == AppUpdateManager.DEFAULT_OWNER) return
 
         settingsRepository.setLastUpdateCheck(now)
         viewModelScope.launch { check(showResultMessage = false) }
     }
 
-    /** Ручная проверка из настроек; [repo] сохраняется перед запросом. */
-    fun checkForUpdates(repo: String) {
-        settingsRepository.setGithubRepo(repo)
+    /** Ручная проверка из настроек. */
+    fun checkForUpdates() {
         settingsRepository.setLastUpdateCheck(System.currentTimeMillis())
-
         _uiState.update {
-            it.copy(
-                repo = repo.trim(),
-                update = null,
-                downloaded = false,
-                progress = null
-            )
+            it.copy(update = null, downloaded = false, progress = null)
         }
         downloadedFile = null
 
@@ -76,14 +65,14 @@ class UpdateViewModel(
                     isChecking = false,
                     update = result.update,
                     showDialog = true,
-                    message = null
+                    message = "Доступна версия ${result.update.version}"
                 )
             }
 
             UpdateCheckResult.UpToDate -> _uiState.update {
                 it.copy(
                     isChecking = false,
-                    message = if (showResultMessage) "Обновлений нет" else null
+                    message = if (showResultMessage) "Установлена последняя версия" else null
                 )
             }
 

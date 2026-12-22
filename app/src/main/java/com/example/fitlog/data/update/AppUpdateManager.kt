@@ -7,7 +7,6 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.example.fitlog.BuildConfig
-import com.example.fitlog.data.settings.SettingsRepository
 import com.example.fitlog.domain.model.DEFAULT_GITHUB_OWNER
 import com.example.fitlog.domain.model.DEFAULT_GITHUB_REPO_NAME
 import java.io.File
@@ -50,22 +49,14 @@ private data class GitHubAsset(
  * Репозиторий задаётся в настройках в формате owner/repo
  * (по умолчанию [DEFAULT_OWNER]/[DEFAULT_REPO]).
  */
-class AppUpdateManager(
-    private val context: Context,
-    private val settingsRepository: SettingsRepository
-) {
+class AppUpdateManager(private val context: Context) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun checkForUpdate(): UpdateCheckResult = withContext(Dispatchers.IO) {
-        val (owner, repo) = repositoryParts()
-        if (owner == DEFAULT_OWNER) {
-            return@withContext UpdateCheckResult.Error(
-                "Укажите GitHub-репозиторий в формате owner/repo"
-            )
-        }
-
-        val url = URL("https://api.github.com/repos/$owner/$repo/releases/latest")
+        val url = URL(
+            "https://api.github.com/repos/$DEFAULT_OWNER/$DEFAULT_REPO/releases/latest"
+        )
         val connection = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15_000
@@ -188,18 +179,6 @@ class AppUpdateManager(
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
-    }
-
-    private fun repositoryParts(): Pair<String, String> {
-        val parts = settingsRepository.settings.value.githubRepo
-            .trim()
-            .split('/')
-            .filter { it.isNotBlank() }
-        return if (parts.size == 2) {
-            parts[0] to parts[1]
-        } else {
-            DEFAULT_OWNER to DEFAULT_REPO
-        }
     }
 
     companion object {

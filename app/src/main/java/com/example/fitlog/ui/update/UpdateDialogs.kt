@@ -2,25 +2,25 @@ package com.example.fitlog.ui.update
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
@@ -87,7 +87,6 @@ fun UpdateAvailableDialog(viewModel: UpdateViewModel) {
 @Composable
 fun UpdateSettingsCard(viewModel: UpdateViewModel) {
     val state by viewModel.uiState.collectAsState()
-    var repoText by remember(state.repo) { mutableStateOf(state.repo) }
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -100,18 +99,18 @@ fun UpdateSettingsCard(viewModel: UpdateViewModel) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.outline
             )
-            OutlinedTextField(
-                value = repoText,
-                onValueChange = { repoText = it },
-                label = { Text("GitHub-репозиторий (owner/repo)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
             OutlinedButton(
-                onClick = { viewModel.checkForUpdates(repoText) },
+                onClick = viewModel::checkForUpdates,
                 enabled = !state.isChecking,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                if (state.isChecking) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
                 Text(if (state.isChecking) "Проверяю…" else "Проверить обновления")
             }
             state.message?.let { message ->

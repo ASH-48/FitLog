@@ -17,3 +17,7 @@ local.properties
 # Личный дневник тренировок не публикуем.
 # Интеграционный тест пропускается, если файла нет.
 /app/src/test/resources/training_notes.txt
+
+# Ключ подписи и его пароли держим только локально.
+/keystore
+keystore.properties

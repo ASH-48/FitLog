@@ -243,8 +243,8 @@ TikTok за предыдущий календарный день: события
 
 - Парсятся `tag_name` (префикс `v` отбрасывается), `body` и первый `.apk` из
   `assets[].browser_download_url`; версия сравнивается с `BuildConfig.VERSION_NAME`.
-- Репозиторий задаётся в настройках в формате `owner/repo`; по умолчанию
-  `ASH-48/FitLog` (https://github.com/ASH-48/FitLog).
+- Репозиторий фиксирован в коде: `ASH-48/FitLog`
+  (https://github.com/ASH-48/FitLog); поле ввода в настройках убрано.
 - APK скачивается в `cacheDir/updates/update.apk` с прогрессом 0–100 %.
 - На Android 8+ проверяется `canRequestPackageInstalls()`; при отсутствии
   разрешения открывается `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES`.
@@ -259,7 +259,12 @@ TikTok за предыдущий календарный день: события
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest
 .\gradlew.bat :app:assembleDebug
+.\gradlew.bat :app:assembleRelease
 ```
+
+Release APK подписывается ключом из локального `keystore.properties`
+(файл и `keystore/` не попадают в git). Этот ключ нужно сохранить и использовать
+для всех будущих версий, иначе Android не установит обновление поверх.
 
 Юнит-тесты (106 + 1 шаблонный):
 - `NoteParserTest` — 23;

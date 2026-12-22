@@ -20,7 +20,5 @@ data class AppSettings(
     val reminderHour: Int = 19,
     val reminderMinute: Int = 0,
     val remindOnRestDays: Boolean = false,
-    /** owner/repo для проверки обновлений через GitHub Releases. */
-    val githubRepo: String = DEFAULT_GITHUB_REPO,
     val lastUpdateCheckMillis: Long = 0L
 )

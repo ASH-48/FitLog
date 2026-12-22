@@ -2,7 +2,6 @@ package com.example.fitlog.data.settings
 
 import android.content.Context
 import com.example.fitlog.domain.model.AppSettings
-import com.example.fitlog.domain.model.DEFAULT_GITHUB_REPO
 import com.example.fitlog.domain.model.DebtMode
 import com.example.fitlog.domain.model.ScheduleMode
 import com.example.fitlog.domain.model.ThemeChoice
@@ -61,9 +60,6 @@ class SettingsRepository(context: Context) {
     fun setRemindOnRestDays(enabled: Boolean) =
         update { it.copy(remindOnRestDays = enabled) }
 
-    fun setGithubRepo(repo: String) =
-        update { it.copy(githubRepo = repo.trim()) }
-
     fun setLastUpdateCheck(millis: Long) =
         update { it.copy(lastUpdateCheckMillis = millis) }
 
@@ -81,7 +77,6 @@ class SettingsRepository(context: Context) {
             .putInt(KEY_REMINDER_HOUR, next.reminderHour)
             .putInt(KEY_REMINDER_MINUTE, next.reminderMinute)
             .putBoolean(KEY_REMIND_ON_REST_DAYS, next.remindOnRestDays)
-            .putString(KEY_GITHUB_REPO, next.githubRepo)
             .putLong(KEY_LAST_UPDATE_CHECK, next.lastUpdateCheckMillis)
             .apply()
         _settings.value = next
@@ -111,9 +106,6 @@ class SettingsRepository(context: Context) {
             reminderHour = prefs.getInt(KEY_REMINDER_HOUR, 19),
             reminderMinute = prefs.getInt(KEY_REMINDER_MINUTE, 0),
             remindOnRestDays = prefs.getBoolean(KEY_REMIND_ON_REST_DAYS, false),
-            githubRepo = prefs.getString(KEY_GITHUB_REPO, null)
-                ?.takeUnless { it.isBlank() || it == "your_username/FitLog" }
-                ?: DEFAULT_GITHUB_REPO,
             lastUpdateCheckMillis = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L)
         )
     }
@@ -131,7 +123,6 @@ class SettingsRepository(context: Context) {
         private const val KEY_REMINDER_HOUR = "reminder_hour"
         private const val KEY_REMINDER_MINUTE = "reminder_minute"
         private const val KEY_REMIND_ON_REST_DAYS = "remind_on_rest_days"
-        private const val KEY_GITHUB_REPO = "github_repo"
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check"
     }
 }
