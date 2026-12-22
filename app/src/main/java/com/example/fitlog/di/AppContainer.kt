@@ -64,13 +64,13 @@ class AppContainer(context: Context) {
     }
 
     init {
-        // Досоздаём пропущенные плановые дни при запуске приложения.
         applicationScope.launch {
+            // Досоздаём пропущенные плановые дни при запуске приложения.
             planRepository.fillMissedPlans(screenTimeTracker)
-        }
-        reminderNotifier.ensureChannel()
-        if (settingsRepository.settings.value.notificationsEnabled) {
-            reminderScheduler.schedule()
+            reminderNotifier.ensureChannel()
+            if (settingsRepository.settings.value.notificationsEnabled) {
+                reminderScheduler.schedule()
+            }
         }
     }
 }
