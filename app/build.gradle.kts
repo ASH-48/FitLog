@@ -24,8 +24,8 @@ android {
         applicationId = "com.example.fitlog"
         minSdk = 24
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -48,8 +48,9 @@ android {
                 signingConfigs.getByName("debug")
             }
             optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                // Агрессивная оптимизация R8 ломала доступность классов
+                // Kotlin stdlib при старте (androidx.startup).
+                enable = false
             }
         }
     }
