@@ -2,7 +2,9 @@ package com.example.fitlog.data.settings
 
 import android.content.Context
 import com.example.fitlog.domain.model.AppSettings
+import com.example.fitlog.domain.model.CompletedEntriesMode
 import com.example.fitlog.domain.model.DebtMode
+import com.example.fitlog.domain.model.ExerciseOrderMode
 import com.example.fitlog.domain.model.ScheduleMode
 import com.example.fitlog.domain.model.ThemeChoice
 import java.time.LocalDate
@@ -47,6 +49,12 @@ class SettingsRepository(context: Context) {
 
     fun setTheme(theme: ThemeChoice) = update { it.copy(theme = theme) }
 
+    fun setExerciseOrderMode(mode: ExerciseOrderMode) =
+        update { it.copy(exerciseOrderMode = mode) }
+
+    fun setCompletedEntriesMode(mode: CompletedEntriesMode) =
+        update { it.copy(completedEntriesMode = mode) }
+
     fun setNotificationsEnabled(enabled: Boolean) =
         update { it.copy(notificationsEnabled = enabled) }
 
@@ -73,6 +81,8 @@ class SettingsRepository(context: Context) {
             .putInt(KEY_TIKTOK_REPS, next.tiktokRepsPerHour)
             .putLong(KEY_TRACKING_START, next.planTrackingStartEpochDay)
             .putString(KEY_THEME, next.theme.name)
+            .putString(KEY_EXERCISE_ORDER, next.exerciseOrderMode.name)
+            .putString(KEY_COMPLETED_MODE, next.completedEntriesMode.name)
             .putBoolean(KEY_NOTIFICATIONS_ENABLED, next.notificationsEnabled)
             .putInt(KEY_REMINDER_HOUR, next.reminderHour)
             .putInt(KEY_REMINDER_MINUTE, next.reminderMinute)
@@ -102,6 +112,12 @@ class SettingsRepository(context: Context) {
             theme = prefs.getString(KEY_THEME, null)
                 ?.let { runCatching { ThemeChoice.valueOf(it) }.getOrNull() }
                 ?: ThemeChoice.SYSTEM,
+            exerciseOrderMode = prefs.getString(KEY_EXERCISE_ORDER, null)
+                ?.let { runCatching { ExerciseOrderMode.valueOf(it) }.getOrNull() }
+                ?: ExerciseOrderMode.MANUAL,
+            completedEntriesMode = prefs.getString(KEY_COMPLETED_MODE, null)
+                ?.let { runCatching { CompletedEntriesMode.valueOf(it) }.getOrNull() }
+                ?: CompletedEntriesMode.KEEP,
             notificationsEnabled = prefs.getBoolean(KEY_NOTIFICATIONS_ENABLED, false),
             reminderHour = prefs.getInt(KEY_REMINDER_HOUR, 19),
             reminderMinute = prefs.getInt(KEY_REMINDER_MINUTE, 0),
@@ -119,6 +135,8 @@ class SettingsRepository(context: Context) {
         private const val KEY_TIKTOK_REPS = "tiktok_reps_per_hour"
         private const val KEY_TRACKING_START = "plan_tracking_start"
         private const val KEY_THEME = "theme"
+        private const val KEY_EXERCISE_ORDER = "exercise_order_mode"
+        private const val KEY_COMPLETED_MODE = "completed_entries_mode"
         private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
         private const val KEY_REMINDER_HOUR = "reminder_hour"
         private const val KEY_REMINDER_MINUTE = "reminder_minute"

@@ -6,9 +6,14 @@ import androidx.lifecycle.viewModelScope
 import com.example.fitlog.data.repository.PlanRepository
 import com.example.fitlog.data.repository.WorkoutRepository
 import com.example.fitlog.data.settings.SettingsRepository
+import com.example.fitlog.domain.model.AppSettings
+import com.example.fitlog.domain.model.CompletedEntriesMode
 import com.example.fitlog.domain.model.DebtMode
 import com.example.fitlog.domain.model.Exercise
+import com.example.fitlog.domain.model.ExerciseOrderMode
 import com.example.fitlog.domain.model.ExerciseUnit
+import com.example.fitlog.domain.model.ScheduleMode
+import com.example.fitlog.domain.model.TodayFilterMode
 import com.example.fitlog.domain.usage.TikTokUsageProvider
 import com.example.fitlog.domain.usecase.CalculateDebtUseCase
 import com.example.fitlog.domain.usecase.CalculateTikTokPenaltyUseCase
@@ -35,11 +40,22 @@ data class TodayExerciseUi(
     val tiktokPenalty: Int,
     val tiktokHasAccess: Boolean,
     val isTiktokTarget: Boolean
-)
+) {
+    /** План на день выполнен и долг по упражнению закрыт. */
+    val isCompleted: Boolean
+        get() = planned != null && done >= planned && debt <= 0
+}
 
 data class TodayUiState(
     val date: LocalDate = LocalDate.now(),
     val exercises: List<TodayExerciseUi> = emptyList(),
+    val allExerciseIds: List<Long> = emptyList(),
+    val availableToAdd: List<Exercise> = emptyList(),
+    val filterMode: TodayFilterMode = TodayFilterMode.ALL,
+    val orderMode: ExerciseOrderMode = ExerciseOrderMode.MANUAL,
+    val completedMode: CompletedEntriesMode = CompletedEntriesMode.KEEP,
+    val hiddenCompletedCount: Int = 0,
+    val showCompleted: Boolean = false,
     val debtMode: DebtMode = DebtMode.ALL_TIME,
     val isRestDay: Boolean = false,
     val tiktokEnabled: Boolean = false,
@@ -61,6 +77,22 @@ data class StopwatchState(
             (startedAtElapsedMillis?.let { (nowElapsedMillis - it).coerceAtLeast(0L) } ?: 0L)
 }
 
+private data class TodayData(
+    val date: LocalDate,
+    val exercises: List<TodayExerciseUi>,
+    val isRestDay: Boolean,
+    val scheduleMode: ScheduleMode,
+    val debtMode: DebtMode,
+    val tiktokEnabled: Boolean,
+    val settings: AppSettings
+)
+
+private data class TodayControls(
+    val filterOverride: TodayFilterMode? = null,
+    val showCompleted: Boolean = false,
+    val extraByDay: Map<Long, Set<Long>> = emptyMap()
+)
+
 class TodayViewModel(
     private val repository: WorkoutRepository,
     private val planRepository: PlanRepository,
@@ -71,11 +103,12 @@ class TodayViewModel(
 ) : ViewModel() {
 
     private val selectedDate = MutableStateFlow(LocalDate.now())
+    private val controls = MutableStateFlow(TodayControls())
 
     private val _stopwatches = MutableStateFlow<Map<StopwatchKey, StopwatchState>>(emptyMap())
     val stopwatches: StateFlow<Map<StopwatchKey, StopwatchState>> = _stopwatches.asStateFlow()
 
-    val uiState: StateFlow<TodayUiState> = combine(
+    private val dataFlow = combine(
         selectedDate,
         repository.entries,
         repository.exercises,
@@ -98,11 +131,8 @@ class TodayViewModel(
         val tiktokPenalty = calculatePenalty(tiktokMinutes, settings.tiktokRepsPerHour)
         val scheduledPlan = schedule.planFor(date)
 
-        TodayUiState(
+        TodayData(
             date = date,
-            debtMode = settings.debtMode,
-            isRestDay = schedule.isRestDay(date),
-            tiktokEnabled = settings.tiktokPenaltyEnabled,
             exercises = exercises
                 .filter { !it.isArchived }
                 .map { exercise ->
@@ -150,8 +180,16 @@ class TodayViewModel(
                         isTiktokTarget = settings.tiktokTargetExerciseId == exercise.id
                     )
                 },
-            isLoading = false
+            isRestDay = schedule.isRestDay(date),
+            scheduleMode = schedule.mode,
+            debtMode = settings.debtMode,
+            tiktokEnabled = settings.tiktokPenaltyEnabled,
+            settings = settings
         )
+    }
+
+    val uiState: StateFlow<TodayUiState> = combine(dataFlow, controls) { data, controls ->
+        buildState(data, controls)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -168,6 +206,41 @@ class TodayViewModel(
 
     fun goToToday() {
         selectedDate.value = LocalDate.now()
+    }
+
+    fun toggleFilter() {
+        val current = uiState.value.filterMode
+        controls.update {
+            it.copy(
+                filterOverride = if (current == TodayFilterMode.BY_PLAN) {
+                    TodayFilterMode.ALL
+                } else {
+                    TodayFilterMode.BY_PLAN
+                }
+            )
+        }
+    }
+
+    fun setOrderMode(mode: ExerciseOrderMode) {
+        settingsRepository.setExerciseOrderMode(mode)
+    }
+
+    fun setCompletedMode(mode: CompletedEntriesMode) {
+        settingsRepository.setCompletedEntriesMode(mode)
+        controls.update { it.copy(showCompleted = false) }
+    }
+
+    fun toggleShowCompleted() {
+        controls.update { it.copy(showCompleted = !it.showCompleted) }
+    }
+
+    /** Временно показывает упражнение только на выбранный день. */
+    fun addExtraExercise(exerciseId: Long) {
+        val epochDay = selectedDate.value.toEpochDay()
+        controls.update { current ->
+            val ids = current.extraByDay[epochDay].orEmpty() + exerciseId
+            current.copy(extraByDay = current.extraByDay + (epochDay to ids))
+        }
     }
 
     fun addReps(exerciseId: Long, delta: Int) {
@@ -202,13 +275,23 @@ class TodayViewModel(
         }
     }
 
+    /** Сохраняет новый порядок видимых карточек, не сдвигая скрытые. */
+    fun persistExerciseOrder(visibleIds: List<Long>) {
+        val full = uiState.value.allExerciseIds.toMutableList()
+        val visibleSet = visibleIds.toSet()
+        val positions = full.withIndex()
+            .filter { it.value in visibleSet }
+            .map { it.index }
+        if (positions.size != visibleIds.size) return
+
+        positions.forEachIndexed { index, position ->
+            full[position] = visibleIds[index]
+        }
+        viewModelScope.launch { repository.reorderExercises(full) }
+    }
+
     // ------------------------------------------------------------ секундомер
 
-    /**
-     * Старт/пауза. При паузе набежавшая дельта сразу засчитывается в прогресс дня
-     * (секунды или минуты), но циферблат не обнуляется: при следующем старте
-     * добавится только новая дельта.
-     */
     fun toggleStopwatch(epochDay: Long, exerciseId: Long, unit: ExerciseUnit) {
         val key = StopwatchKey(epochDay, exerciseId)
         val now = SystemClock.elapsedRealtime()
@@ -265,5 +348,48 @@ class TodayViewModel(
         ExerciseUnit.SECONDS -> 1_000L
         ExerciseUnit.MINUTES -> 60_000L
         else -> 0L
+    }
+
+    private fun buildState(data: TodayData, controls: TodayControls): TodayUiState {
+        val epochDay = data.date.toEpochDay()
+        val extraIds = controls.extraByDay[epochDay].orEmpty()
+
+        val defaultFilter = if (data.scheduleMode == ScheduleMode.NONE) {
+            TodayFilterMode.ALL
+        } else {
+            TodayFilterMode.BY_PLAN
+        }
+        val filter = controls.filterOverride ?: defaultFilter
+
+        val list = TodayListBuilder.build(
+            exercises = data.exercises,
+            filter = filter,
+            extraIds = extraIds,
+            order = data.settings.exerciseOrderMode,
+            completed = data.settings.completedEntriesMode,
+            showCompleted = controls.showCompleted
+        )
+        val visible = list.visible
+        val hidden = list.hidden
+        val visibleIds = visible.map { it.exercise.id }.toSet()
+        val hiddenIds = hidden.map { it.exercise.id }.toSet()
+
+        return TodayUiState(
+            date = data.date,
+            exercises = visible,
+            allExerciseIds = data.exercises.map { it.exercise.id },
+            availableToAdd = data.exercises
+                .filter { it.exercise.id !in visibleIds && it.exercise.id !in hiddenIds }
+                .map { it.exercise },
+            filterMode = filter,
+            orderMode = data.settings.exerciseOrderMode,
+            completedMode = data.settings.completedEntriesMode,
+            hiddenCompletedCount = hidden.size,
+            showCompleted = controls.showCompleted,
+            debtMode = data.debtMode,
+            isRestDay = data.isRestDay,
+            tiktokEnabled = data.tiktokEnabled,
+            isLoading = false
+        )
     }
 }

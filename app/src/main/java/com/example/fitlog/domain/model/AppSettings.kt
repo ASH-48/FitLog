@@ -20,5 +20,7 @@ data class AppSettings(
     val reminderHour: Int = 19,
     val reminderMinute: Int = 0,
     val remindOnRestDays: Boolean = false,
+    val exerciseOrderMode: ExerciseOrderMode = ExerciseOrderMode.MANUAL,
+    val completedEntriesMode: CompletedEntriesMode = CompletedEntriesMode.KEEP,
     val lastUpdateCheckMillis: Long = 0L
 )

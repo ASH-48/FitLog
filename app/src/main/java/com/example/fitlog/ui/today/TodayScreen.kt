@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,11 +21,16 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -50,8 +56,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.fitlog.domain.model.CompletedEntriesMode
 import com.example.fitlog.domain.model.DebtMode
+import com.example.fitlog.domain.model.Exercise
+import com.example.fitlog.domain.model.ExerciseOrderMode
 import com.example.fitlog.domain.model.ExerciseUnit
+import com.example.fitlog.domain.model.TodayFilterMode
 import com.example.fitlog.ui.common.DayDateFormat
 import com.example.fitlog.ui.common.ShortDayDateFormat
 import com.example.fitlog.ui.common.filterUnitInput
@@ -72,6 +82,8 @@ fun TodayScreen(viewModel: TodayViewModel) {
     val state by viewModel.uiState.collectAsState()
     val stopwatches by viewModel.stopwatches.collectAsState()
     var exactInputFor by remember { mutableStateOf<TodayExerciseUi?>(null) }
+    var showAddExercise by remember { mutableStateOf(false) }
+    var sortMenuExpanded by remember { mutableStateOf(false) }
 
     val lazyListState = rememberLazyListState()
     val localExercises = remember { mutableStateListOf<TodayExerciseUi>() }
@@ -89,14 +101,83 @@ fun TodayScreen(viewModel: TodayViewModel) {
     fun persistOrder() {
         val ids = localExercises.map { it.exercise.id }
         if (ids != state.exercises.map { it.exercise.id }) {
-            viewModel.reorderExercises(ids)
+            viewModel.persistExerciseOrder(ids)
         }
     }
 
     Scaffold(
         topBar = {
             Column {
-                TopAppBar(title = { Text("Сегодня") })
+                TopAppBar(
+                    title = { Text("Сегодня") },
+                    actions = {
+                        FilterChip(
+                            selected = state.filterMode == TodayFilterMode.BY_PLAN,
+                            onClick = viewModel::toggleFilter,
+                            label = {
+                                Text(
+                                    text = if (state.filterMode == TodayFilterMode.BY_PLAN) {
+                                        "По плану"
+                                    } else {
+                                        "Все"
+                                    },
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        )
+                        Box {
+                            IconButton(onClick = { sortMenuExpanded = true }) {
+                                Text("⇅", style = MaterialTheme.typography.titleLarge)
+                            }
+                            DropdownMenu(
+                                expanded = sortMenuExpanded,
+                                onDismissRequest = { sortMenuExpanded = false }
+                            ) {
+                                SortSectionTitle("Порядок упражнений")
+                                SortMenuItem(
+                                    text = "Как в плане (вручную)",
+                                    selected = state.orderMode == ExerciseOrderMode.MANUAL
+                                ) {
+                                    viewModel.setOrderMode(ExerciseOrderMode.MANUAL)
+                                    sortMenuExpanded = false
+                                }
+                                SortMenuItem(
+                                    text = "По имени (А–Я)",
+                                    selected = state.orderMode == ExerciseOrderMode.NAME
+                                ) {
+                                    viewModel.setOrderMode(ExerciseOrderMode.NAME)
+                                    sortMenuExpanded = false
+                                }
+
+                                HorizontalDivider()
+
+                                SortSectionTitle("Выполненные")
+                                SortMenuItem(
+                                    text = "Оставлять на месте",
+                                    selected = state.completedMode == CompletedEntriesMode.KEEP
+                                ) {
+                                    viewModel.setCompletedMode(CompletedEntriesMode.KEEP)
+                                    sortMenuExpanded = false
+                                }
+                                SortMenuItem(
+                                    text = "Опускать вниз списка",
+                                    selected = state.completedMode == CompletedEntriesMode.MOVE_DOWN
+                                ) {
+                                    viewModel.setCompletedMode(CompletedEntriesMode.MOVE_DOWN)
+                                    sortMenuExpanded = false
+                                }
+                                SortMenuItem(
+                                    text = "Скрывать",
+                                    selected = state.completedMode == CompletedEntriesMode.HIDE
+                                ) {
+                                    viewModel.setCompletedMode(CompletedEntriesMode.HIDE)
+                                    sortMenuExpanded = false
+                                }
+                            }
+                        }
+                    }
+                )
                 DateSelector(
                     date = state.date,
                     onPrevious = viewModel::previousDay,
@@ -128,6 +209,32 @@ fun TodayScreen(viewModel: TodayViewModel) {
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (state.exercises.isEmpty()) {
+                    item {
+                        val isRest = state.isRestDay
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = if (isRest) "Сегодня день отдыха" else "Нет упражнений по плану",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = if (isRest) {
+                                        "По расписанию планов на сегодня нет."
+                                    } else {
+                                        "Добавьте упражнение или переключите фильтр на «Все»."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
                 items(localExercises, key = { it.exercise.id }) { item ->
                     ReorderableItem(reorderableState, key = item.exercise.id) { isDragging ->
                         val key = StopwatchKey(state.date.toEpochDay(), item.exercise.id)
@@ -137,23 +244,47 @@ fun TodayScreen(viewModel: TodayViewModel) {
                             debtMode = state.debtMode,
                             tiktokEnabled = state.tiktokEnabled,
                             isDragging = isDragging,
+                            showDragHandle = state.orderMode == ExerciseOrderMode.MANUAL,
                             stopwatch = stopwatches[key],
                             onAdd = { delta -> viewModel.addReps(item.exercise.id, delta) },
                             onExactInput = { exactInputFor = item },
                             onToggleStopwatch = {
-                                viewModel.toggleStopwatch(
-                                    key.epochDay,
-                                    key.exerciseId,
-                                    item.exercise.unit
-                                )
+                                viewModel.toggleStopwatch(key.epochDay, key.exerciseId, item.exercise.unit)
                             },
                             onResetStopwatch = {
                                 viewModel.resetStopwatch(key.epochDay, key.exerciseId)
                             },
-                            dragHandleModifier = Modifier.draggableHandle(
-                                onDragStopped = { persistOrder() }
-                            )
+                            dragHandleModifier = if (state.orderMode == ExerciseOrderMode.MANUAL) {
+                                Modifier.draggableHandle(onDragStopped = { persistOrder() })
+                            } else {
+                                Modifier
+                            }
                         )
+                    }
+                }
+
+                if (state.completedMode == CompletedEntriesMode.HIDE &&
+                    (state.hiddenCompletedCount > 0 || state.showCompleted)
+                ) {
+                    item {
+                        TextButton(onClick = viewModel::toggleShowCompleted) {
+                            Text(
+                                if (state.showCompleted) {
+                                    "Скрыть выполненные"
+                                } else {
+                                    "Показать выполненные (${state.hiddenCompletedCount})"
+                                }
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    OutlinedButton(
+                        onClick = { showAddExercise = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("+ Добавить упражнение на сегодня")
                     }
                 }
             }
@@ -173,6 +304,35 @@ fun TodayScreen(viewModel: TodayViewModel) {
             }
         )
     }
+
+    if (showAddExercise) {
+        AddExerciseToDayDialog(
+            exercises = state.availableToAdd,
+            onDismiss = { showAddExercise = false },
+            onSelect = { exerciseId ->
+                viewModel.addExtraExercise(exerciseId)
+                showAddExercise = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun SortSectionTitle(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.outline,
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+    )
+}
+
+@Composable
+private fun SortMenuItem(text: String, selected: Boolean, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(if (selected) "✓ $text" else text) },
+        onClick = onClick
+    )
 }
 
 @Composable
@@ -219,6 +379,7 @@ private fun TodayExerciseCard(
     debtMode: DebtMode,
     tiktokEnabled: Boolean,
     isDragging: Boolean,
+    showDragHandle: Boolean,
     stopwatch: StopwatchState?,
     onAdd: (Int) -> Unit,
     onExactInput: () -> Unit,
@@ -244,15 +405,17 @@ private fun TodayExerciseCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Box(
-                    modifier = dragHandleModifier.size(40.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "≡",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                if (showDragHandle) {
+                    Box(
+                        modifier = dragHandleModifier.size(40.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "≡",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
@@ -358,7 +521,7 @@ private fun TodayExerciseCard(
     }
 }
 
-/** -5 | +5 | +10 | +15 для повторов/минут/секунд; -0.5 | +0.5 | +1 | +2 для км. */
+/** -5 | +5 | +10 | +15 для повторов; -0.5 | +0.5 | +1 | +2 для км. */
 private fun quickActions(unit: ExerciseUnit): List<Pair<Int, String>> =
     if (unit == ExerciseUnit.KILOMETERS) {
         listOf(-5 to "-0.5", 5 to "+0.5", 10 to "+1", 20 to "+2")
@@ -472,6 +635,53 @@ private fun ExactInputDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Отмена") }
+        }
+    )
+}
+
+@Composable
+private fun AddExerciseToDayDialog(
+    exercises: List<Exercise>,
+    onDismiss: () -> Unit,
+    onSelect: (Long) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Добавить на сегодня") },
+        text = {
+            if (exercises.isEmpty()) {
+                Text("Все активные упражнения уже на экране.")
+            } else {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 400.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    exercises.forEach { exercise ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelect(exercise.id) }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = exercise.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = exercise.unit.shortLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Закрыть") }
         }
     )
 }
