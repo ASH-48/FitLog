@@ -72,7 +72,6 @@ import com.example.fitlog.ui.common.formatUnitInput
 import com.example.fitlog.ui.common.formatValueWithUnit
 import com.example.fitlog.ui.common.parseUnitValue
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -359,15 +358,16 @@ private fun DateSelector(
     onToday: () -> Unit
 ) {
     val today = LocalDate.now()
-    val weekdayFull = remember(date) {
-        date.format(DateTimeFormatter.ofPattern("EEEE", Locale.forLanguageTag("ru")))
-            .replaceFirstChar { it.titlecase(Locale.forLanguageTag("ru")) }
-    }
-    val weekdayShort = remember(date) {
-        date.format(DateTimeFormatter.ofPattern("EEE", Locale.forLanguageTag("ru")))
-            .lowercase(Locale.forLanguageTag("ru"))
-            .trimEnd('.')
-            .replaceFirstChar { it.titlecase(Locale.forLanguageTag("ru")) }
+    val weekday = remember(date) {
+        when (date.dayOfWeek) {
+            java.time.DayOfWeek.MONDAY -> "ПН"
+            java.time.DayOfWeek.TUESDAY -> "ВТ"
+            java.time.DayOfWeek.WEDNESDAY -> "СР"
+            java.time.DayOfWeek.THURSDAY -> "ЧТ"
+            java.time.DayOfWeek.FRIDAY -> "ПТ"
+            java.time.DayOfWeek.SATURDAY -> "СБ"
+            java.time.DayOfWeek.SUNDAY -> "ВС"
+        }
     }
 
     Row(
@@ -387,7 +387,7 @@ private fun DateSelector(
                 softWrap = false
             )
             Text(
-                text = "${date.format(DayDateFormat)} ($weekdayShort) · $weekdayFull",
+                text = "${date.format(DayDateFormat)} · $weekday",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
