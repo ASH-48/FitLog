@@ -134,6 +134,27 @@ class PlansViewModel(
         }
     }
 
+    fun clearDailyPlan() {
+        viewModelScope.launch {
+            planRepository.clearDailyPlan()
+            planRepository.fillMissedPlans(usageProvider)
+        }
+    }
+
+    fun clearWeeklyDay(dayOfWeek: Int) {
+        viewModelScope.launch {
+            planRepository.clearWeeklyDay(dayOfWeek)
+            planRepository.fillMissedPlans(usageProvider)
+        }
+    }
+
+    fun clearWeeklyPlan() {
+        viewModelScope.launch {
+            planRepository.clearWeeklyPlan()
+            planRepository.fillMissedPlans(usageProvider)
+        }
+    }
+
     fun setTikTokEnabled(enabled: Boolean) {
         settingsRepository.setTikTokPenaltyEnabled(enabled)
     }

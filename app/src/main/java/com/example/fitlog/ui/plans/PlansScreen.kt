@@ -279,6 +279,7 @@ fun PlansScreen(
                         showRestDay = false,
                         isRestDay = false,
                         winterMode = state.settings.winterMode,
+                        onClearPlan = { viewModel.clearDailyPlan() },
                         onRestDayChange = {},
                         onAdd = {
                             dailyEditor = PlanEditorTarget(

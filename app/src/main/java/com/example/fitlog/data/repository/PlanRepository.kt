@@ -61,6 +61,20 @@ class PlanRepository(
         database.planDao().deleteRule(scope, dayOfWeek, exerciseId)
     }
 
+    suspend fun clearDailyPlan() {
+        database.planDao().clearDay(PlanScope.DAILY, 0)
+    }
+
+    suspend fun clearWeeklyDay(dayOfWeek: Int) {
+        database.planDao().clearDay(PlanScope.WEEKLY, dayOfWeek)
+    }
+
+    suspend fun clearWeeklyPlan() {
+        DayOfWeek.values().forEach { day ->
+            database.planDao().clearDay(PlanScope.WEEKLY, day.value)
+        }
+    }
+
     /**
      * Автосоздание записей 0/План за пропущенные дни:
      * от последней записи (или начала отслеживания) до вчера включительно.

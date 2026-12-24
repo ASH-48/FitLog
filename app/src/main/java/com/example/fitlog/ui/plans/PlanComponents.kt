@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -48,6 +51,27 @@ internal data class PlanEditorTarget(
     val existing: PlannedExercise? = null
 )
 
+/** Диалог подтверждения очистки плана. */
+@Composable
+internal fun ClearPlanConfirmDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Очистить план?") },
+        text = { Text("Все упражнения из этого расписания будут удалены.") },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onConfirm()
+                    onDismiss()
+                }
+            ) { Text("Очистить") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Отмена") }
+        }
+    )
+}
+
 @Composable
 internal fun DayPlanCard(
     title: String,
@@ -56,11 +80,21 @@ internal fun DayPlanCard(
     showRestDay: Boolean,
     isRestDay: Boolean,
     winterMode: Boolean = false,
+    onClearPlan: (() -> Unit)? = null,
     onRestDayChange: (Boolean) -> Unit,
     onAdd: () -> Unit,
     onEdit: (PlannedExercise) -> Unit,
     onDelete: (Long) -> Unit
 ) {
+    var showClearConfirm by remember { mutableStateOf(false) }
+
+    if (showClearConfirm && onClearPlan != null) {
+        ClearPlanConfirmDialog(
+            onDismiss = { showClearConfirm = false },
+            onConfirm = onClearPlan
+        )
+    }
+
     SnowCapped(enabled = winterMode, modifier = Modifier.fillMaxWidth()) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -73,6 +107,11 @@ internal fun DayPlanCard(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f)
                 )
+                if (onClearPlan != null && plan.isNotEmpty()) {
+                    IconButton(onClick = { showClearConfirm = true }) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Очистить план")
+                    }
+                }
                 if (showRestDay) {
                     Text("Отдых", style = MaterialTheme.typography.labelSmall)
                     Switch(checked = isRestDay, onCheckedChange = onRestDayChange)

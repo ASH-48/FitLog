@@ -107,8 +107,28 @@ fun TodayScreen(
 
     LaunchedEffect(state.exercises) {
         if (!reorderableState.isAnyItemDragging) {
+            val oldIds = localExercises.map { it.exercise.id }
+            val newIds = state.exercises.map { it.exercise.id }
+            // Выполненная карточка уехала в конец (MOVE_DOWN): не даём списку
+            // уехать за ней — запоминаем позицию и восстанавливаем её после перестановки.
+            val restoreScroll = state.completedMode == CompletedEntriesMode.MOVE_DOWN &&
+                oldIds.isNotEmpty() &&
+                oldIds != newIds &&
+                oldIds.toSet() == newIds.toSet()
+            val savedIndex = lazyListState.firstVisibleItemIndex
+            val savedOffset = lazyListState.firstVisibleItemScrollOffset
+
             localExercises.clear()
             localExercises.addAll(state.exercises)
+
+            if (restoreScroll && localExercises.isNotEmpty()) {
+                runCatching {
+                    lazyListState.scrollToItem(
+                        savedIndex.coerceIn(0, localExercises.lastIndex),
+                        savedOffset
+                    )
+                }
+            }
         }
     }
 
@@ -264,6 +284,7 @@ fun TodayScreen(
                                 item.exercise.id in state.extraExerciseIds &&
                                 (item.planned ?: 0) == 0 && item.debt == 0,
                             onRemove = { viewModel.removeExtraExercise(item.exercise.id) },
+                            inputEnabled = !state.date.isAfter(LocalDate.now()),
                             stopwatch = stopwatches[key],
                             onAdd = { delta -> viewModel.addReps(item.exercise.id, delta) },
                             onExactInput = { exactInputFor = item },
@@ -316,6 +337,7 @@ fun TodayScreen(
             unit = item.exercise.unit,
             initialDone = item.done,
             initialPlan = item.planned,
+            doneEnabled = !state.date.isAfter(LocalDate.now()),
             onDismiss = { exactInputFor = null },
             onConfirm = { done, plan ->
                 viewModel.setValues(item.exercise.id, done, plan)
@@ -415,6 +437,7 @@ private fun TodayExerciseCard(
     winterMode: Boolean,
     showRemove: Boolean,
     onRemove: () -> Unit,
+    inputEnabled: Boolean,
     stopwatch: StopwatchState?,
     onAdd: (Int) -> Unit,
     onExactInput: () -> Unit,
@@ -445,7 +468,7 @@ private fun TodayExerciseCard(
                     modifier = Modifier.weight(1f)
                 )
                 if (showRemove) {
-                    TextButton(onClick = onRemove) { Text("Убрать") }
+                    IconButton(onClick = onRemove) { Text("×") }
                 }
                 if (showDragHandle) {
                     Box(
@@ -510,6 +533,7 @@ private fun TodayExerciseCard(
             if (unit == ExerciseUnit.SECONDS || unit == ExerciseUnit.MINUTES) {
                 StopwatchBlock(
                     stopwatch = stopwatch,
+                    enabled = inputEnabled,
                     onToggle = onToggleStopwatch,
                     onReset = onResetStopwatch
                 )
@@ -552,6 +576,7 @@ private fun TodayExerciseCard(
                     quickActions(unit).forEach { (delta, label) ->
                         OutlinedButton(
                             onClick = { onAdd(delta) },
+                            enabled = inputEnabled,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                         ) {
                             Text(label)
@@ -579,6 +604,7 @@ private fun quickActions(unit: ExerciseUnit): List<Pair<Int, String>> = when (un
 @Composable
 private fun StopwatchBlock(
     stopwatch: StopwatchState?,
+    enabled: Boolean,
     onToggle: () -> Unit,
     onReset: () -> Unit
 ) {
@@ -601,11 +627,11 @@ private fun StopwatchBlock(
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f)
             )
-            OutlinedButton(onClick = onToggle) {
+            OutlinedButton(onClick = onToggle, enabled = enabled) {
                 Text(if (isRunning) "Пауза" else "Старт")
             }
         }
-        TextButton(onClick = onReset, enabled = elapsedMillis > 0) {
+        TextButton(onClick = onReset, enabled = enabled && elapsedMillis > 0) {
             Text("Сброс")
         }
     }
@@ -629,6 +655,7 @@ private fun ExactInputDialog(
     unit: ExerciseUnit,
     initialDone: Int,
     initialPlan: Int?,
+    doneEnabled: Boolean = true,
     onDismiss: () -> Unit,
     onConfirm: (done: Int, plan: Int?) -> Unit
 ) {
@@ -657,6 +684,7 @@ private fun ExactInputDialog(
                     value = doneText,
                     onValueChange = { doneText = filterUnitInput(it, unit) },
                     label = { Text("Сделано (${unit.shortLabel})") },
+                    enabled = doneEnabled,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                     modifier = Modifier.focusRequester(focusRequester)
