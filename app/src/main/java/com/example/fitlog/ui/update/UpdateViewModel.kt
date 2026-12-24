@@ -7,6 +7,7 @@ import com.example.fitlog.data.settings.SettingsRepository
 import com.example.fitlog.data.update.AppUpdateManager
 import com.example.fitlog.data.update.UpdateAvailable
 import com.example.fitlog.data.update.UpdateCheckResult
+import com.example.fitlog.update.CheckForUpdatesUseCase
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,8 +26,19 @@ data class UpdateUiState(
     val message: String? = null
 )
 
+internal fun shouldShowUpdateDialog(
+    version: String,
+    automatic: Boolean,
+    forceShow: Boolean,
+    dismissedVersion: String?,
+    skippedVersion: String
+): Boolean = !automatic ||
+    forceShow ||
+    (version != dismissedVersion && version != skippedVersion)
+
 class UpdateViewModel(
     private val updateManager: AppUpdateManager,
+    private val checkForUpdates: CheckForUpdatesUseCase,
     private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
@@ -34,39 +46,53 @@ class UpdateViewModel(
     val uiState: StateFlow<UpdateUiState> = _uiState.asStateFlow()
 
     private var downloadedFile: File? = null
+    private var dismissedVersion: String? = null
+    private var forceShow = false
 
-    /** Тихая проверка не чаще раза в сутки. */
-    fun checkSilentlyIfDue() {
-        val settings = settingsRepository.settings.value
-        val now = System.currentTimeMillis()
-        if (now - settings.lastUpdateCheckMillis < DAY_MILLIS) return
-
-        settingsRepository.setLastUpdateCheck(now)
-        viewModelScope.launch { check(showResultMessage = false) }
+    /** Проверка при каждом холодном запуске (без суточного кэша). */
+    fun checkOnLaunch() {
+        viewModelScope.launch { check(showResultMessage = false, automatic = true) }
     }
 
     /** Ручная проверка из настроек. */
     fun checkForUpdates() {
-        settingsRepository.setLastUpdateCheck(System.currentTimeMillis())
-        _uiState.update {
-            it.copy(update = null, downloaded = false, progress = null)
-        }
+        _uiState.update { it.copy(update = null, downloaded = false, progress = null) }
         downloadedFile = null
-
-        viewModelScope.launch { check(showResultMessage = true) }
+        viewModelScope.launch { check(showResultMessage = true, automatic = false) }
     }
 
-    private suspend fun check(showResultMessage: Boolean) {
+    /** Открывает диалог по нажатию на push-уведомление. */
+    fun openUpdateFromNotification() {
+        forceShow = true
+        if (_uiState.value.update != null) {
+            _uiState.update { it.copy(showDialog = true) }
+            forceShow = false
+        } else if (!_uiState.value.isChecking) {
+            viewModelScope.launch { check(showResultMessage = false, automatic = false) }
+        }
+    }
+
+    private suspend fun check(showResultMessage: Boolean, automatic: Boolean) {
         _uiState.update { it.copy(isChecking = true, message = null) }
 
-        when (val result = updateManager.checkForUpdate()) {
-            is UpdateCheckResult.Available -> _uiState.update {
-                it.copy(
-                    isChecking = false,
-                    update = result.update,
-                    showDialog = true,
-                    message = "Доступна версия ${result.update.version}"
-                )
+        when (val result = checkForUpdates(notify = true)) {
+            is UpdateCheckResult.Available -> {
+                val version = result.update.version
+                val skipped = settingsRepository.settings.value.skippedUpdateVersion
+                _uiState.update {
+                    it.copy(
+                        isChecking = false,
+                        update = result.update,
+                        showDialog = shouldShowUpdateDialog(
+                            version = version,
+                            automatic = automatic,
+                            forceShow = forceShow,
+                            dismissedVersion = dismissedVersion,
+                            skippedVersion = skipped
+                        ),
+                        message = "Доступна версия $version"
+                    )
+                }
             }
 
             UpdateCheckResult.UpToDate -> _uiState.update {
@@ -83,9 +109,22 @@ class UpdateViewModel(
                 )
             }
         }
+
+        forceShow = false
     }
 
+    /** «Позже»: в рамках сессии больше не показываем, при следующем запуске покажем снова. */
     fun dismissDialog() {
+        dismissedVersion = _uiState.value.update?.version
+        _uiState.update { it.copy(showDialog = false) }
+    }
+
+    /** «Пропустить»: сохраняется в настройках до следующей версии. */
+    fun skipVersion() {
+        _uiState.value.update?.version?.let { version ->
+            settingsRepository.setSkippedUpdateVersion(version)
+            dismissedVersion = version
+        }
         _uiState.update { it.copy(showDialog = false) }
     }
 
@@ -145,9 +184,5 @@ class UpdateViewModel(
                 )
             }
         }
-    }
-
-    companion object {
-        private const val DAY_MILLIS = 24 * 60 * 60 * 1000L
     }
 }

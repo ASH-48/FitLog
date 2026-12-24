@@ -64,6 +64,7 @@ import com.example.fitlog.domain.model.ExerciseUnit
 import com.example.fitlog.domain.model.TodayFilterMode
 import com.example.fitlog.ui.common.DayDateFormat
 import com.example.fitlog.ui.common.ShortDayDateFormat
+import com.example.fitlog.ui.common.SnowCap
 import com.example.fitlog.ui.common.filterUnitInput
 import com.example.fitlog.ui.common.formatDuration
 import com.example.fitlog.ui.common.formatPair
@@ -71,14 +72,19 @@ import com.example.fitlog.ui.common.formatUnitInput
 import com.example.fitlog.ui.common.formatValueWithUnit
 import com.example.fitlog.ui.common.parseUnitValue
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.receiveAsFlow
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TodayScreen(viewModel: TodayViewModel) {
+fun TodayScreen(
+    viewModel: TodayViewModel,
+    resetRequests: kotlinx.coroutines.channels.ReceiveChannel<Unit>? = null
+) {
     val state by viewModel.uiState.collectAsState()
     val stopwatches by viewModel.stopwatches.collectAsState()
     var exactInputFor by remember { mutableStateOf<TodayExerciseUi?>(null) }
@@ -86,6 +92,15 @@ fun TodayScreen(viewModel: TodayViewModel) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
     val lazyListState = rememberLazyListState()
+
+    LaunchedEffect(resetRequests) {
+        resetRequests?.let { channel ->
+            channel.receiveAsFlow().collect {
+                viewModel.resetForTabReselect()
+                runCatching { lazyListState.animateScrollToItem(0) }
+            }
+        }
+    }
     val localExercises = remember { mutableStateListOf<TodayExerciseUi>() }
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
         localExercises.add(to.index, localExercises.removeAt(from.index))
@@ -245,6 +260,7 @@ fun TodayScreen(viewModel: TodayViewModel) {
                             tiktokEnabled = state.tiktokEnabled,
                             isDragging = isDragging,
                             showDragHandle = state.orderMode == ExerciseOrderMode.MANUAL,
+                            winterMode = state.winterMode,
                             stopwatch = stopwatches[key],
                             onAdd = { delta -> viewModel.addReps(item.exercise.id, delta) },
                             onExactInput = { exactInputFor = item },
@@ -343,6 +359,16 @@ private fun DateSelector(
     onToday: () -> Unit
 ) {
     val today = LocalDate.now()
+    val weekdayFull = remember(date) {
+        date.format(DateTimeFormatter.ofPattern("EEEE", Locale.forLanguageTag("ru")))
+            .replaceFirstChar { it.titlecase(Locale.forLanguageTag("ru")) }
+    }
+    val weekdayShort = remember(date) {
+        date.format(DateTimeFormatter.ofPattern("EEE", Locale.forLanguageTag("ru")))
+            .lowercase(Locale.forLanguageTag("ru"))
+            .trimEnd('.')
+            .replaceFirstChar { it.titlecase(Locale.forLanguageTag("ru")) }
+    }
 
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
@@ -356,15 +382,17 @@ private fun DateSelector(
         ) {
             Text(
                 text = if (date == today) "Сегодня" else date.format(DayDateFormat),
-                style = MaterialTheme.typography.titleMedium
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                softWrap = false
             )
-            if (date == today) {
-                Text(
-                    text = date.format(DayDateFormat),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                text = "${date.format(DayDateFormat)} ($weekdayShort) · $weekdayFull",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
+            )
         }
 
         IconButton(onClick = onNext) { Text("›") }
@@ -380,6 +408,7 @@ private fun TodayExerciseCard(
     tiktokEnabled: Boolean,
     isDragging: Boolean,
     showDragHandle: Boolean,
+    winterMode: Boolean,
     stopwatch: StopwatchState?,
     onAdd: (Int) -> Unit,
     onExactInput: () -> Unit,
@@ -393,10 +422,14 @@ private fun TodayExerciseCard(
         modifier = Modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = if (isDragging) 8.dp else 1.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        Column {
+            if (winterMode) {
+                SnowCap(modifier = Modifier.fillMaxWidth())
+            }
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = item.exercise.name,
@@ -517,17 +550,22 @@ private fun TodayExerciseCard(
                     }
                 }
             }
+            }
         }
     }
 }
 
-/** -5 | +5 | +10 | +15 для повторов; -0.5 | +0.5 | +1 | +2 для км. */
-private fun quickActions(unit: ExerciseUnit): List<Pair<Int, String>> =
-    if (unit == ExerciseUnit.KILOMETERS) {
+/** -5 | +5 | +10 | +15 для повторов; -0.5 | +0.5 | +1 | +2 для км; шаг 50 м для метров. */
+private fun quickActions(unit: ExerciseUnit): List<Pair<Int, String>> = when (unit) {
+    ExerciseUnit.KILOMETERS ->
         listOf(-5 to "-0.5", 5 to "+0.5", 10 to "+1", 20 to "+2")
-    } else {
+
+    ExerciseUnit.METERS ->
+        listOf(-50 to "-50", 50 to "+50", 100 to "+100", 200 to "+200")
+
+    else ->
         listOf(-5 to "-5", 5 to "+5", 10 to "+10", 15 to "+15")
-    }
+}
 
 @Composable
 private fun StopwatchBlock(

@@ -6,7 +6,7 @@ import kotlin.math.roundToInt
 
 /** Число без единицы: секунды -> "1 мин 30 сек", км -> "2.5". */
 fun formatUnitValue(value: Int, unit: ExerciseUnit): String = when (unit) {
-    ExerciseUnit.REPS, ExerciseUnit.MINUTES -> value.toString()
+    ExerciseUnit.REPS, ExerciseUnit.MINUTES, ExerciseUnit.METERS -> value.toString()
     ExerciseUnit.SECONDS -> formatSeconds(value)
     ExerciseUnit.KILOMETERS -> formatKilometers(value)
 }

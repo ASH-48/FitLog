@@ -150,6 +150,10 @@ class PlansViewModel(
         settingsRepository.setTheme(theme)
     }
 
+    fun setWinterMode(enabled: Boolean) {
+        settingsRepository.setWinterMode(enabled)
+    }
+
     // ------------------------------------------------------- экспорт/бэкап
 
     suspend fun buildTextExport(): String = withContext(Dispatchers.IO) {

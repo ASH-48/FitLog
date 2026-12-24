@@ -59,6 +59,7 @@ data class TodayUiState(
     val debtMode: DebtMode = DebtMode.ALL_TIME,
     val isRestDay: Boolean = false,
     val tiktokEnabled: Boolean = false,
+    val winterMode: Boolean = false,
     val isLoading: Boolean = true
 )
 
@@ -206,6 +207,12 @@ class TodayViewModel(
 
     fun goToToday() {
         selectedDate.value = LocalDate.now()
+    }
+
+    /** Повторный тап по активной вкладке: сегодня, фильтр по умолчанию. */
+    fun resetForTabReselect() {
+        selectedDate.value = LocalDate.now()
+        controls.update { it.copy(filterOverride = null, showCompleted = false) }
     }
 
     fun toggleFilter() {
@@ -389,6 +396,7 @@ class TodayViewModel(
             debtMode = data.debtMode,
             isRestDay = data.isRestDay,
             tiktokEnabled = data.tiktokEnabled,
+            winterMode = data.settings.winterMode,
             isLoading = false
         )
     }

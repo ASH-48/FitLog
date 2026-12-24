@@ -15,6 +15,9 @@ import com.example.fitlog.domain.usecase.ImportTextUseCase
 import com.example.fitlog.remind.ReminderContentFactory
 import com.example.fitlog.remind.ReminderNotifier
 import com.example.fitlog.remind.ReminderScheduler
+import com.example.fitlog.update.CheckForUpdatesUseCase
+import com.example.fitlog.update.UpdateCheckWorker
+import com.example.fitlog.update.UpdateNotifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,6 +34,12 @@ class AppContainer(context: Context) {
 
     val settingsRepository = SettingsRepository(appContext)
     val appUpdateManager = AppUpdateManager(appContext)
+    val updateNotifier = UpdateNotifier(appContext)
+    val checkForUpdatesUseCase = CheckForUpdatesUseCase(
+        updateManager = appUpdateManager,
+        settingsRepository = settingsRepository,
+        notifier = updateNotifier
+    )
     val workoutRepository = WorkoutRepository(database)
     val screenTimeTracker = ScreenTimeTracker(appContext)
     val calculateDebtUseCase = CalculateDebtUseCase()
@@ -63,6 +72,13 @@ class AppContainer(context: Context) {
         openTodayRequests.update { it + 1 }
     }
 
+    /** Счётчик запросов «открыть диалог обновления» из push-уведомления. */
+    val openUpdateRequests = MutableStateFlow(0)
+
+    fun requestOpenUpdate() {
+        openUpdateRequests.update { it + 1 }
+    }
+
     init {
         applicationScope.launch {
             // Досоздаём пропущенные плановые дни при запуске приложения.
@@ -72,5 +88,7 @@ class AppContainer(context: Context) {
                 reminderScheduler.schedule()
             }
         }
+        updateNotifier.ensureChannel()
+        UpdateCheckWorker.schedule(appContext)
     }
 }

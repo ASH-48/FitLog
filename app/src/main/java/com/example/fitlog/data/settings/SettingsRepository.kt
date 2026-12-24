@@ -7,6 +7,7 @@ import com.example.fitlog.domain.model.DebtMode
 import com.example.fitlog.domain.model.ExerciseOrderMode
 import com.example.fitlog.domain.model.ScheduleMode
 import com.example.fitlog.domain.model.ThemeChoice
+import com.example.fitlog.domain.model.isWinterMonth
 import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,6 +56,9 @@ class SettingsRepository(context: Context) {
     fun setCompletedEntriesMode(mode: CompletedEntriesMode) =
         update { it.copy(completedEntriesMode = mode) }
 
+    fun setWinterMode(enabled: Boolean) =
+        update { it.copy(winterMode = enabled) }
+
     fun setNotificationsEnabled(enabled: Boolean) =
         update { it.copy(notificationsEnabled = enabled) }
 
@@ -68,8 +72,11 @@ class SettingsRepository(context: Context) {
     fun setRemindOnRestDays(enabled: Boolean) =
         update { it.copy(remindOnRestDays = enabled) }
 
-    fun setLastUpdateCheck(millis: Long) =
-        update { it.copy(lastUpdateCheckMillis = millis) }
+    fun setLastNotifiedUpdateVersion(version: String) =
+        update { it.copy(lastNotifiedUpdateVersion = version) }
+
+    fun setSkippedUpdateVersion(version: String) =
+        update { it.copy(skippedUpdateVersion = version) }
 
     private fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(_settings.value)
@@ -83,11 +90,13 @@ class SettingsRepository(context: Context) {
             .putString(KEY_THEME, next.theme.name)
             .putString(KEY_EXERCISE_ORDER, next.exerciseOrderMode.name)
             .putString(KEY_COMPLETED_MODE, next.completedEntriesMode.name)
+            .putBoolean(KEY_WINTER_MODE, next.winterMode)
+            .putString(KEY_LAST_NOTIFIED_UPDATE, next.lastNotifiedUpdateVersion)
+            .putString(KEY_SKIPPED_UPDATE, next.skippedUpdateVersion)
             .putBoolean(KEY_NOTIFICATIONS_ENABLED, next.notificationsEnabled)
             .putInt(KEY_REMINDER_HOUR, next.reminderHour)
             .putInt(KEY_REMINDER_MINUTE, next.reminderMinute)
             .putBoolean(KEY_REMIND_ON_REST_DAYS, next.remindOnRestDays)
-            .putLong(KEY_LAST_UPDATE_CHECK, next.lastUpdateCheckMillis)
             .apply()
         _settings.value = next
     }
@@ -118,11 +127,17 @@ class SettingsRepository(context: Context) {
             completedEntriesMode = prefs.getString(KEY_COMPLETED_MODE, null)
                 ?.let { runCatching { CompletedEntriesMode.valueOf(it) }.getOrNull() }
                 ?: CompletedEntriesMode.KEEP,
+            winterMode = if (prefs.contains(KEY_WINTER_MODE)) {
+                prefs.getBoolean(KEY_WINTER_MODE, false)
+            } else {
+                isWinterMonth(LocalDate.now())
+            },
+            lastNotifiedUpdateVersion = prefs.getString(KEY_LAST_NOTIFIED_UPDATE, null).orEmpty(),
+            skippedUpdateVersion = prefs.getString(KEY_SKIPPED_UPDATE, null).orEmpty(),
             notificationsEnabled = prefs.getBoolean(KEY_NOTIFICATIONS_ENABLED, false),
             reminderHour = prefs.getInt(KEY_REMINDER_HOUR, 19),
             reminderMinute = prefs.getInt(KEY_REMINDER_MINUTE, 0),
-            remindOnRestDays = prefs.getBoolean(KEY_REMIND_ON_REST_DAYS, false),
-            lastUpdateCheckMillis = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L)
+            remindOnRestDays = prefs.getBoolean(KEY_REMIND_ON_REST_DAYS, false)
         )
     }
 
@@ -137,10 +152,12 @@ class SettingsRepository(context: Context) {
         private const val KEY_THEME = "theme"
         private const val KEY_EXERCISE_ORDER = "exercise_order_mode"
         private const val KEY_COMPLETED_MODE = "completed_entries_mode"
+        private const val KEY_WINTER_MODE = "winter_mode"
+        private const val KEY_LAST_NOTIFIED_UPDATE = "last_notified_update_version"
+        private const val KEY_SKIPPED_UPDATE = "skipped_update_version"
         private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
         private const val KEY_REMINDER_HOUR = "reminder_hour"
         private const val KEY_REMINDER_MINUTE = "reminder_minute"
         private const val KEY_REMIND_ON_REST_DAYS = "remind_on_rest_days"
-        private const val KEY_LAST_UPDATE_CHECK = "last_update_check"
     }
 }

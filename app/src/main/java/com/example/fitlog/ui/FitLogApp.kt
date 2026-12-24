@@ -2,6 +2,7 @@ package com.example.fitlog.ui
 
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.NavigationBar
@@ -11,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -19,6 +22,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.fitlog.di.AppContainer
+import com.example.fitlog.ui.common.SnowEdge
+import com.example.fitlog.ui.common.SnowfallOverlay
 import com.example.fitlog.ui.debt.DebtScreen
 import com.example.fitlog.ui.debt.DebtViewModel
 import com.example.fitlog.ui.feed.FeedScreen
@@ -52,19 +57,22 @@ private object Routes {
 private data class BottomTab(
     val route: String,
     val label: String,
-    val icon: String
+    val icon: String,
+    val mainTab: MainTab
 )
 
 private val tabs = listOf(
-    BottomTab(Routes.TODAY, "Сегодня", "☀️"),
-    BottomTab(Routes.FEED, "Лента", "📰"),
-    BottomTab(Routes.DEBT, "Долги", "💪"),
-    BottomTab(Routes.SETTINGS, "Настройки", "⚙️")
+    BottomTab(Routes.TODAY, "Сегодня", "☀️", MainTab.TODAY),
+    BottomTab(Routes.FEED, "Лента", "📰", MainTab.FEED),
+    BottomTab(Routes.DEBT, "Долги", "💪", MainTab.DEBT),
+    BottomTab(Routes.SETTINGS, "Настройки", "⚙️", MainTab.SETTINGS)
 )
 
 @Composable
 fun FitLogApp(container: AppContainer) {
     val navController = rememberNavController()
+    val tabReselect = remember { TabReselectChannels() }
+    val appSettings by container.settingsRepository.settings.collectAsState()
 
     val openTodayRequests by container.openTodayRequests.collectAsState()
     LaunchedEffect(openTodayRequests) {
@@ -102,128 +110,166 @@ fun FitLogApp(container: AppContainer) {
     }
 
     val updateViewModel: UpdateViewModel = viewModel {
-        UpdateViewModel(container.appUpdateManager, container.settingsRepository)
+        UpdateViewModel(
+            updateManager = container.appUpdateManager,
+            checkForUpdates = container.checkForUpdatesUseCase,
+            settingsRepository = container.settingsRepository
+        )
     }
     LaunchedEffect(Unit) {
-        updateViewModel.checkSilentlyIfDue()
+        updateViewModel.checkOnLaunch()
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        NavHost(
-            navController = navController,
-            startDestination = Routes.TODAY,
-            modifier = Modifier.weight(1f),
-            // Мгновенное переключение: без полупрозрачного наложения вкладок.
-            enterTransition = { EnterTransition.None },
-            exitTransition = { ExitTransition.None },
-            popEnterTransition = { EnterTransition.None },
-            popExitTransition = { ExitTransition.None }
-        ) {
-            composable(Routes.TODAY) {
-                TodayScreen(todayViewModel)
-            }
-            composable(Routes.FEED) {
-                val viewModel: FeedViewModel = viewModel {
-                    FeedViewModel(
-                        repository = container.workoutRepository,
-                        settingsRepository = container.settingsRepository,
-                        calculateDebt = container.calculateDebtUseCase
+    val openUpdateRequests by container.openUpdateRequests.collectAsState()
+    LaunchedEffect(openUpdateRequests) {
+        if (openUpdateRequests > 0) {
+            updateViewModel.openUpdateFromNotification()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            NavHost(
+                navController = navController,
+                startDestination = Routes.TODAY,
+                modifier = Modifier.weight(1f),
+                // Мгновенное переключение: без полупрозрачного наложения вкладок.
+                enterTransition = { EnterTransition.None },
+                exitTransition = { ExitTransition.None },
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = { ExitTransition.None }
+            ) {
+                composable(Routes.TODAY) {
+                    TodayScreen(
+                        viewModel = todayViewModel,
+                        resetRequests = tabReselect.channel(MainTab.TODAY)
                     )
                 }
-                FeedScreen(viewModel)
-            }
-            composable(Routes.DEBT) {
-                val viewModel: DebtViewModel = viewModel {
-                    DebtViewModel(
-                        repository = container.workoutRepository,
-                        settingsRepository = container.settingsRepository,
-                        calculateDebt = container.calculateDebtUseCase
+                composable(Routes.FEED) {
+                    val viewModel: FeedViewModel = viewModel {
+                        FeedViewModel(
+                            repository = container.workoutRepository,
+                            settingsRepository = container.settingsRepository,
+                            calculateDebt = container.calculateDebtUseCase
+                        )
+                    }
+                    FeedScreen(
+                        viewModel = viewModel,
+                        resetRequests = tabReselect.channel(MainTab.FEED)
                     )
                 }
-                DebtScreen(viewModel)
-            }
-            composable(Routes.SETTINGS) {
-                PlansScreen(
-                    viewModel = plansViewModel,
-                    updateViewModel = updateViewModel,
-                    onOpenImport = { navController.navigate(Routes.IMPORT) },
-                    onOpenWeeklySchedule = { navController.navigate(Routes.WEEKLY_SCHEDULE) },
-                    onOpenExercises = { navController.navigate(Routes.EXERCISES) },
-                    onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
-                    onOpenAbout = { navController.navigate(Routes.ABOUT) }
-                )
-            }
-            composable(Routes.IMPORT) {
-                val viewModel: ImportViewModel = viewModel {
-                    ImportViewModel(container.workoutRepository, container.importTextUseCase)
-                }
-                ImportScreen(
-                    viewModel = viewModel,
-                    onBack = { navController.popBackStack() }
-                )
-            }
-            composable(Routes.WEEKLY_SCHEDULE) {
-                WeeklyScheduleScreen(
-                    viewModel = plansViewModel,
-                    onBack = { navController.popBackStack() }
-                )
-            }
-            composable(Routes.EXERCISES) {
-                ExercisesScreen(
-                    viewModel = plansViewModel,
-                    onBack = { navController.popBackStack() }
-                )
-            }
-            composable(Routes.NOTIFICATIONS) {
-                val viewModel: NotificationsViewModel = viewModel {
-                    NotificationsViewModel(
-                        notificationRepository = container.notificationRepository,
-                        settingsRepository = container.settingsRepository,
-                        reminderScheduler = container.reminderScheduler,
-                        reminderNotifier = container.reminderNotifier,
-                        reminderContentFactory = container.reminderContentFactory,
-                        usageProvider = container.screenTimeTracker
+                composable(Routes.DEBT) {
+                    val viewModel: DebtViewModel = viewModel {
+                        DebtViewModel(
+                            repository = container.workoutRepository,
+                            settingsRepository = container.settingsRepository,
+                            calculateDebt = container.calculateDebtUseCase
+                        )
+                    }
+                    DebtScreen(
+                        viewModel = viewModel,
+                        resetRequests = tabReselect.channel(MainTab.DEBT)
                     )
                 }
-                NotificationsScreen(
-                    viewModel = viewModel,
-                    onBack = { navController.popBackStack() }
-                )
+                composable(Routes.SETTINGS) {
+                    PlansScreen(
+                        viewModel = plansViewModel,
+                        updateViewModel = updateViewModel,
+                        resetRequests = tabReselect.channel(MainTab.SETTINGS),
+                        onOpenImport = { navController.navigate(Routes.IMPORT) },
+                        onOpenWeeklySchedule = { navController.navigate(Routes.WEEKLY_SCHEDULE) },
+                        onOpenExercises = { navController.navigate(Routes.EXERCISES) },
+                        onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
+                        onOpenAbout = { navController.navigate(Routes.ABOUT) }
+                    )
+                }
+                composable(Routes.IMPORT) {
+                    val viewModel: ImportViewModel = viewModel {
+                        ImportViewModel(container.workoutRepository, container.importTextUseCase)
+                    }
+                    ImportScreen(
+                        viewModel = viewModel,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+                composable(Routes.WEEKLY_SCHEDULE) {
+                    WeeklyScheduleScreen(
+                        viewModel = plansViewModel,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+                composable(Routes.EXERCISES) {
+                    ExercisesScreen(
+                        viewModel = plansViewModel,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+                composable(Routes.NOTIFICATIONS) {
+                    val viewModel: NotificationsViewModel = viewModel {
+                        NotificationsViewModel(
+                            notificationRepository = container.notificationRepository,
+                            settingsRepository = container.settingsRepository,
+                            reminderScheduler = container.reminderScheduler,
+                            reminderNotifier = container.reminderNotifier,
+                            reminderContentFactory = container.reminderContentFactory,
+                            usageProvider = container.screenTimeTracker
+                        )
+                    }
+                    NotificationsScreen(
+                        viewModel = viewModel,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+                composable(Routes.ABOUT) {
+                    AboutScreen(onBack = { navController.popBackStack() })
+                }
             }
-            composable(Routes.ABOUT) {
-                AboutScreen(onBack = { navController.popBackStack() })
+
+            val backStackEntry by navController.currentBackStackEntryAsState()
+            val currentRoute = backStackEntry?.destination?.route
+            val selectedRoute = when (currentRoute) {
+                Routes.IMPORT,
+                Routes.WEEKLY_SCHEDULE,
+                Routes.EXERCISES,
+                Routes.NOTIFICATIONS,
+                Routes.ABOUT -> Routes.SETTINGS
+
+                else -> currentRoute
+            }
+
+            Box {
+                NavigationBar {
+                    tabs.forEach { tab ->
+                        NavigationBarItem(
+                            selected = selectedRoute == tab.route,
+                            onClick = {
+                                if (selectedRoute == tab.route) {
+                                    // Повторный тап: на корень вкладки + сигнал сброса.
+                                    navController.popBackStack(tab.route, inclusive = false)
+                                    tabReselect.notify(tab.mainTab)
+                                } else {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                }
+                            },
+                            icon = { Text(tab.icon) },
+                            label = { Text(tab.label) }
+                        )
+                    }
+                }
+                if (appSettings.winterMode) {
+                    SnowEdge(modifier = Modifier.align(Alignment.TopCenter))
+                }
             }
         }
 
-        val backStackEntry by navController.currentBackStackEntryAsState()
-        val currentRoute = backStackEntry?.destination?.route
-        val selectedRoute = when (currentRoute) {
-            Routes.IMPORT,
-            Routes.WEEKLY_SCHEDULE,
-            Routes.EXERCISES,
-            Routes.NOTIFICATIONS,
-            Routes.ABOUT -> Routes.SETTINGS
-
-            else -> currentRoute
-        }
-
-        NavigationBar {
-            tabs.forEach { tab ->
-                NavigationBarItem(
-                    selected = selectedRoute == tab.route,
-                    onClick = {
-                        navController.navigate(tab.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
-                    icon = { Text(tab.icon) },
-                    label = { Text(tab.label) }
-                )
-            }
+        if (appSettings.winterMode) {
+            SnowfallOverlay(modifier = Modifier.fillMaxSize())
         }
     }
 

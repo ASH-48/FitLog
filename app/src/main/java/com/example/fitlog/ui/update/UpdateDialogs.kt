@@ -2,6 +2,7 @@ package com.example.fitlog.ui.update
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -32,7 +33,7 @@ fun UpdateAvailableDialog(viewModel: UpdateViewModel) {
 
     AlertDialog(
         onDismissRequest = viewModel::dismissDialog,
-        title = { Text("Доступна версия ${update.version}") },
+        title = { Text("Доступна новая версия ${update.version}") },
         text = {
             Column(
                 modifier = Modifier
@@ -79,7 +80,10 @@ fun UpdateAvailableDialog(viewModel: UpdateViewModel) {
             }
         },
         dismissButton = {
-            TextButton(onClick = viewModel::dismissDialog) { Text("Позже") }
+            Row {
+                TextButton(onClick = viewModel::skipVersion) { Text("Пропустить версию") }
+                TextButton(onClick = viewModel::dismissDialog) { Text("Позже") }
+            }
         }
     )
 }

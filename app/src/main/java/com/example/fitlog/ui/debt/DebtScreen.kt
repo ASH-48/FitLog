@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -25,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,12 +43,25 @@ import com.example.fitlog.domain.usecase.DebtEventKind
 import com.example.fitlog.ui.common.DayDateFormat
 import com.example.fitlog.ui.common.formatValueWithUnit
 import java.time.LocalDate
+import kotlinx.coroutines.flow.receiveAsFlow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DebtScreen(viewModel: DebtViewModel) {
+fun DebtScreen(
+    viewModel: DebtViewModel,
+    resetRequests: kotlinx.coroutines.channels.ReceiveChannel<Unit>? = null
+) {
     val state by viewModel.uiState.collectAsState()
     var selectedExercise by remember { mutableStateOf<ExerciseDebtUi?>(null) }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(resetRequests) {
+        resetRequests?.let { channel ->
+            channel.receiveAsFlow().collect {
+                runCatching { listState.animateScrollToItem(0) }
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -62,6 +77,7 @@ fun DebtScreen(viewModel: DebtViewModel) {
             }
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)

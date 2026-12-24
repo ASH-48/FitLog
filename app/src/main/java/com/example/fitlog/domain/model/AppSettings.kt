@@ -22,5 +22,13 @@ data class AppSettings(
     val remindOnRestDays: Boolean = false,
     val exerciseOrderMode: ExerciseOrderMode = ExerciseOrderMode.MANUAL,
     val completedEntriesMode: CompletedEntriesMode = CompletedEntriesMode.KEEP,
-    val lastUpdateCheckMillis: Long = 0L
+    /** Снегопад и снежные шапки; по умолчанию включается в декабре–феврале. */
+    val winterMode: Boolean = isWinterMonth(LocalDate.now()),
+    /** Версия, о которой уже отправляли push, чтобы не дублировать уведомление. */
+    val lastNotifiedUpdateVersion: String = "",
+    /** Версия, которую пользователь пропустил кнопкой «Пропустить». */
+    val skippedUpdateVersion: String = ""
 )
+
+fun isWinterMonth(date: LocalDate): Boolean =
+    date.monthValue == 12 || date.monthValue == 1 || date.monthValue == 2

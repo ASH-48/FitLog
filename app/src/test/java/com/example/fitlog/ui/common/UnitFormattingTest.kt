@@ -46,4 +46,12 @@ class UnitFormattingTest {
         assertEquals("2.5", filterUnitInput("2.5 км", ExerciseUnit.KILOMETERS))
         assertEquals("25", filterUnitInput("2.5", ExerciseUnit.REPS))
     }
+
+    @Test
+    fun `meters are plain integers with short label`() {
+        assertEquals("400 / 1000 м", formatPair(400, 1000, ExerciseUnit.METERS))
+        assertEquals("200 м", formatValueWithUnit(200, ExerciseUnit.METERS))
+        assertEquals(400, parseUnitValue("400", ExerciseUnit.METERS))
+        assertEquals("400", filterUnitInput("400 м", ExerciseUnit.METERS))
+    }
 }

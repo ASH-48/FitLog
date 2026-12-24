@@ -18,6 +18,9 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(EXTRA_OPEN_TODAY, false) == true) {
             container.requestOpenToday()
         }
+        if (intent?.getBooleanExtra(EXTRA_OPEN_UPDATE_DIALOG, false) == true) {
+            container.requestOpenUpdate()
+        }
         setContent {
             val settings by container.settingsRepository.settings.collectAsState()
             FitLogTheme(themeChoice = settings.theme) {
@@ -29,12 +32,17 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        val container = (application as FitLogApplication).container
         if (intent.getBooleanExtra(EXTRA_OPEN_TODAY, false)) {
-            (application as FitLogApplication).container.requestOpenToday()
+            container.requestOpenToday()
+        }
+        if (intent.getBooleanExtra(EXTRA_OPEN_UPDATE_DIALOG, false)) {
+            container.requestOpenUpdate()
         }
     }
 
     companion object {
         const val EXTRA_OPEN_TODAY = "extra_open_today"
+        const val EXTRA_OPEN_UPDATE_DIALOG = "open_update_dialog"
     }
 }

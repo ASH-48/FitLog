@@ -11,5 +11,6 @@ enum class ExerciseUnit(val title: String, val shortLabel: String) {
     REPS("Повторы", "раз"),
     MINUTES("Минуты", "мин"),
     SECONDS("Секунды", "сек"),
-    KILOMETERS("Километры", "км")
+    KILOMETERS("Километры", "км"),
+    METERS("Метры", "м")
 }

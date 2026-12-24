@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -43,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +71,7 @@ import com.example.fitlog.ui.common.writeTextToUri
 import com.example.fitlog.ui.update.UpdateSettingsCard
 import com.example.fitlog.ui.update.UpdateViewModel
 import java.time.LocalDate
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -76,6 +79,7 @@ import kotlinx.coroutines.launch
 fun PlansScreen(
     viewModel: PlansViewModel,
     updateViewModel: UpdateViewModel,
+    resetRequests: kotlinx.coroutines.channels.ReceiveChannel<Unit>? = null,
     onOpenImport: () -> Unit,
     onOpenWeeklySchedule: () -> Unit,
     onOpenExercises: () -> Unit,
@@ -90,6 +94,15 @@ fun PlansScreen(
     var pendingRestoreJson by remember { mutableStateOf<String?>(null) }
     var showClearConfirmation by remember { mutableStateOf(false) }
     var dailyEditor by remember { mutableStateOf<PlanEditorTarget?>(null) }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(resetRequests) {
+        resetRequests?.let { channel ->
+            channel.receiveAsFlow().collect {
+                runCatching { listState.animateScrollToItem(0) }
+            }
+        }
+    }
 
     val createTextLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain")
@@ -148,6 +161,7 @@ fun PlansScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -155,6 +169,30 @@ fun PlansScreen(
             item { SectionHeader("Тема оформления") }
             item {
                 ThemePicker(current = state.settings.theme, onSelect = viewModel::setTheme)
+            }
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Зимний режим ❄️",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = "Падающий снег и сугробы на карточках",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
+                        }
+                        Switch(
+                            checked = state.settings.winterMode,
+                            onCheckedChange = viewModel::setWinterMode
+                        )
+                    }
+                }
             }
 
             item { SectionHeader("Учёт долгов") }
