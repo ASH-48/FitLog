@@ -18,6 +18,7 @@ import com.example.fitlog.domain.usage.TikTokUsageProvider
 import com.example.fitlog.domain.usecase.CalculateDebtUseCase
 import com.example.fitlog.domain.usecase.CalculateTikTokPenaltyUseCase
 import com.example.fitlog.domain.usecase.toDebtEntry
+import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,6 +30,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class PlanSource { NONE, ENTRY, SCHEDULE, TIKTOK }
+
+/**
+ * Долг для бейджа на «Сегодня»: остаток долга на конец предыдущего дня
+ * минус погашение, записанное в выбранный день. Недобор самого выбранного
+ * дня здесь не учитывается.
+ */
+internal fun todayDisplayDebt(debtBeforeSelectedDate: Int, todayApplied: Int): Int =
+    maxOf(0, debtBeforeSelectedDate - todayApplied)
 
 data class TodayExerciseUi(
     val exercise: Exercise,
@@ -119,10 +128,12 @@ class TodayViewModel(
         settingsRepository.settings
     ) { date, entries, exercises, schedule, settings ->
         val epochDay = date.toEpochDay()
+        // Бейдж на «Сегодня» — долг на конец предыдущего дня: недобор самого
+        // выбранного дня не должен показываться как долг.
         val debtResult = calculateDebt(
             entries = entries.map { it.toDebtEntry() },
             mode = settings.debtMode,
-            until = date
+            until = date.minusDays(1)
         )
 
         val hasAccess = usageProvider.hasAccess()
@@ -162,6 +173,16 @@ class TodayViewModel(
                         else -> null
                     }
 
+                    // В понедельном режиме в понедельник старый долг уже сгорел.
+                    val debtBefore = if (
+                        settings.debtMode == DebtMode.WEEKLY && date.dayOfWeek == DayOfWeek.MONDAY
+                    ) {
+                        0
+                    } else {
+                        debtResult.byExercise[exercise.id] ?: 0
+                    }
+                    val todayApplied = dayEntries.sumOf { it.debtApplied.sum() }
+
                     TodayExerciseUi(
                         exercise = exercise,
                         done = dayEntries.sumOf { it.done ?: 0 },
@@ -172,7 +193,7 @@ class TodayViewModel(
                             penalty > 0 -> PlanSource.TIKTOK
                             else -> PlanSource.NONE
                         },
-                        debt = debtResult.byExercise[exercise.id] ?: 0,
+                        debt = todayDisplayDebt(debtBefore, todayApplied),
                         tiktokMinutes = if (settings.tiktokTargetExerciseId == exercise.id) {
                             tiktokMinutes
                         } else {

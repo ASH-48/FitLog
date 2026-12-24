@@ -57,7 +57,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.fitlog.domain.model.CompletedEntriesMode
-import com.example.fitlog.domain.model.DebtMode
 import com.example.fitlog.domain.model.Exercise
 import com.example.fitlog.domain.model.ExerciseOrderMode
 import com.example.fitlog.domain.model.ExerciseUnit
@@ -275,7 +274,6 @@ fun TodayScreen(
                         TodayExerciseCard(
                             item = item,
                             date = state.date,
-                            debtMode = state.debtMode,
                             tiktokEnabled = state.tiktokEnabled,
                             isDragging = isDragging,
                             showDragHandle = state.orderMode == ExerciseOrderMode.MANUAL,
@@ -430,7 +428,6 @@ private fun DateSelector(
 private fun TodayExerciseCard(
     item: TodayExerciseUi,
     date: LocalDate,
-    debtMode: DebtMode,
     tiktokEnabled: Boolean,
     isDragging: Boolean,
     showDragHandle: Boolean,
@@ -467,6 +464,22 @@ private fun TodayExerciseCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                if (item.debt > 0) {
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = "Долг: ${formatValueWithUnit(item.debt, unit)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .background(
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                shape = RoundedCornerShape(50)
+                            )
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
                 if (showRemove) {
                     IconButton(onClick = onRemove) { Text("×") }
                 }
@@ -482,24 +495,6 @@ private fun TodayExerciseCard(
                         )
                     }
                 }
-            }
-
-            if (item.debt > 0) {
-                Text(
-                    text = if (debtMode == DebtMode.WEEKLY) {
-                        "Долг недели: ${formatValueWithUnit(item.debt, unit)} (до Вс)"
-                    } else {
-                        "Долг: ${formatValueWithUnit(item.debt, unit)}"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier
-                        .background(
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            shape = RoundedCornerShape(50)
-                        )
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
             }
 
             Row(
