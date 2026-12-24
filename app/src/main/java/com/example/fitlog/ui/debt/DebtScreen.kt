@@ -41,6 +41,7 @@ import com.example.fitlog.domain.model.ExerciseUnit
 import com.example.fitlog.domain.usecase.DebtEvent
 import com.example.fitlog.domain.usecase.DebtEventKind
 import com.example.fitlog.ui.common.DayDateFormat
+import com.example.fitlog.ui.common.SnowCapped
 import com.example.fitlog.ui.common.formatValueWithUnit
 import java.time.LocalDate
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -82,9 +83,9 @@ fun DebtScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item { TotalDebtCard(state.totalsByUnit, state.debtMode) }
+                item { TotalDebtCard(state.totalsByUnit, state.debtMode, state.winterMode) }
                 items(state.debts, key = { it.exerciseId }) { debt ->
-                    DebtRow(debtUi = debt, onClick = { selectedExercise = debt })
+                    DebtRow(debtUi = debt, winterMode = state.winterMode, onClick = { selectedExercise = debt })
                 }
                 item {
                     Text(
@@ -108,7 +109,12 @@ fun DebtScreen(
 }
 
 @Composable
-private fun TotalDebtCard(totals: Map<ExerciseUnit, Int>, debtMode: DebtMode) {
+private fun TotalDebtCard(
+    totals: Map<ExerciseUnit, Int>,
+    debtMode: DebtMode,
+    winterMode: Boolean
+) {
+    SnowCapped(enabled = winterMode, modifier = Modifier.fillMaxWidth()) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -153,10 +159,12 @@ private fun TotalDebtCard(totals: Map<ExerciseUnit, Int>, debtMode: DebtMode) {
             }
         }
     }
+    }
 }
 
 @Composable
-private fun DebtRow(debtUi: ExerciseDebtUi, onClick: () -> Unit) {
+private fun DebtRow(debtUi: ExerciseDebtUi, winterMode: Boolean, onClick: () -> Unit) {
+    SnowCapped(enabled = winterMode, modifier = Modifier.fillMaxWidth()) {
     Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -177,6 +185,7 @@ private fun DebtRow(debtUi: ExerciseDebtUi, onClick: () -> Unit) {
                 }
             )
         }
+    }
     }
 }
 

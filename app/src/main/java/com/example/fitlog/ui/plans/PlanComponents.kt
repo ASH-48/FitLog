@@ -35,6 +35,7 @@ import com.example.fitlog.domain.model.Exercise
 import com.example.fitlog.domain.model.ExerciseUnit
 import com.example.fitlog.domain.model.PlannedExercise
 import com.example.fitlog.ui.common.filterUnitInput
+import com.example.fitlog.ui.common.SnowCapped
 import com.example.fitlog.ui.common.formatUnitInput
 import com.example.fitlog.ui.common.formatValueWithUnit
 import com.example.fitlog.ui.common.parseUnitValue
@@ -54,11 +55,13 @@ internal fun DayPlanCard(
     plan: List<PlannedExercise>,
     showRestDay: Boolean,
     isRestDay: Boolean,
+    winterMode: Boolean = false,
     onRestDayChange: (Boolean) -> Unit,
     onAdd: () -> Unit,
     onEdit: (PlannedExercise) -> Unit,
     onDelete: (Long) -> Unit
 ) {
+    SnowCapped(enabled = winterMode, modifier = Modifier.fillMaxWidth()) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -122,6 +125,7 @@ internal fun DayPlanCard(
                 }
             }
         }
+    }
     }
 }
 

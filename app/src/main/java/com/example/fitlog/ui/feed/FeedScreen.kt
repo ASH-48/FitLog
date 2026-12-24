@@ -37,6 +37,7 @@ import com.example.fitlog.domain.model.DayStatus
 import com.example.fitlog.domain.model.EntryRecord
 import com.example.fitlog.domain.model.ExerciseUnit
 import com.example.fitlog.ui.common.DayDateFormat
+import com.example.fitlog.ui.common.SnowCapped
 import com.example.fitlog.ui.common.formatEntryValues
 import java.time.LocalDate
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -96,6 +97,7 @@ fun FeedScreen(
                 items(state.days, key = { it.day.epochDay }) { dayUi ->
                     DayCard(
                         dayUi = dayUi,
+                        winterMode = state.winterMode,
                         onCycleStatus = { viewModel.cycleDayStatus(dayUi.day) },
                         onEntryClick = { entry -> editingEntryId = entry.id }
                     )
@@ -158,10 +160,12 @@ fun FeedScreen(
 @Composable
 private fun DayCard(
     dayUi: FeedDayUi,
+    winterMode: Boolean,
     onCycleStatus: () -> Unit,
     onEntryClick: (EntryRecord) -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    SnowCapped(enabled = winterMode, modifier = Modifier.fillMaxWidth()) {
+        Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -212,6 +216,7 @@ private fun DayCard(
                     color = MaterialTheme.colorScheme.outline
                 )
             }
+        }
         }
     }
 }

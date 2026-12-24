@@ -65,6 +65,7 @@ import com.example.fitlog.domain.model.PlanScope
 import com.example.fitlog.domain.model.ScheduleMode
 import com.example.fitlog.domain.model.ThemeChoice
 import com.example.fitlog.ui.common.DropdownField
+import com.example.fitlog.ui.common.SnowCapped
 import com.example.fitlog.ui.common.formatDuration
 import com.example.fitlog.ui.common.readTextFromUri
 import com.example.fitlog.ui.common.writeTextToUri
@@ -171,6 +172,7 @@ fun PlansScreen(
                 ThemePicker(current = state.settings.theme, onSelect = viewModel::setTheme)
             }
             item {
+                SnowCapped(enabled = state.settings.winterMode, modifier = Modifier.fillMaxWidth()) {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -192,6 +194,7 @@ fun PlansScreen(
                             onCheckedChange = viewModel::setWinterMode
                         )
                     }
+                }
                 }
             }
 
@@ -239,6 +242,7 @@ fun PlansScreen(
             if (state.settings.scheduleMode == ScheduleMode.WEEKLY) {
                 val restDays = state.schedule.weekly.values.count { it.isRestDay }
                 item {
+                    SnowCapped(enabled = state.settings.winterMode, modifier = Modifier.fillMaxWidth()) {
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -262,6 +266,7 @@ fun PlansScreen(
                             Text(">")
                         }
                     }
+                    }
                 }
             }
 
@@ -273,6 +278,7 @@ fun PlansScreen(
                         plan = state.schedule.daily,
                         showRestDay = false,
                         isRestDay = false,
+                        winterMode = state.settings.winterMode,
                         onRestDayChange = {},
                         onAdd = {
                             dailyEditor = PlanEditorTarget(
@@ -297,6 +303,7 @@ fun PlansScreen(
             }
 
             item {
+                SnowCapped(enabled = state.settings.winterMode, modifier = Modifier.fillMaxWidth()) {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -314,9 +321,11 @@ fun PlansScreen(
                         Text(">")
                     }
                 }
+                }
             }
 
             item {
+                SnowCapped(enabled = state.settings.winterMode, modifier = Modifier.fillMaxWidth()) {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -333,6 +342,7 @@ fun PlansScreen(
                         )
                         Text(">")
                     }
+                }
                 }
             }
 
@@ -361,6 +371,7 @@ fun PlansScreen(
             item { SectionHeader("Резервное копирование") }
             item {
                 BackupCard(
+                    winterMode = state.settings.winterMode,
                     onCopyText = {
                         scope.launch {
                             val text = viewModel.buildTextExport()
@@ -385,7 +396,7 @@ fun PlansScreen(
             }
 
             item {
-                UpdateSettingsCard(updateViewModel)
+                UpdateSettingsCard(updateViewModel, state.settings.winterMode)
             }
 
             item {
@@ -482,12 +493,14 @@ internal fun SectionHeader(text: String) {
 
 @Composable
 private fun BackupCard(
+    winterMode: Boolean,
     onCopyText: () -> Unit,
     onImportText: () -> Unit,
     onSaveText: () -> Unit,
     onSaveJson: () -> Unit,
     onRestoreJson: () -> Unit
 ) {
+    SnowCapped(enabled = winterMode, modifier = Modifier.fillMaxWidth()) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -526,6 +539,7 @@ private fun BackupCard(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -543,6 +557,7 @@ private fun TikTokSettingsCard(
     onOpenSettings: () -> Unit,
     onRefresh: () -> Unit
 ) {
+    SnowCapped(enabled = settings.winterMode, modifier = Modifier.fillMaxWidth()) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -629,6 +644,7 @@ private fun TikTokSettingsCard(
                 )
             }
         }
+    }
     }
 }
 

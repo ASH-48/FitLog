@@ -52,6 +52,7 @@ fun WeeklyScheduleScreen(viewModel: PlansViewModel, onBack: () -> Unit) {
                     plan = dayPlan.exercises,
                     showRestDay = true,
                     isRestDay = dayPlan.isRestDay,
+                    winterMode = state.settings.winterMode,
                     onRestDayChange = { viewModel.setRestDay(dayOfWeek, it) },
                     onAdd = {
                         editorTarget = PlanEditorTarget(

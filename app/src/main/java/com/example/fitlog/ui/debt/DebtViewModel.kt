@@ -28,6 +28,7 @@ data class DebtUiState(
     val totalsByUnit: Map<ExerciseUnit, Int> = emptyMap(),
     val history: Map<Long, List<DebtEvent>> = emptyMap(),
     val debtMode: DebtMode = DebtMode.ALL_TIME,
+    val winterMode: Boolean = false,
     val isLoading: Boolean = true
 )
 
@@ -64,6 +65,7 @@ class DebtViewModel(
                 .mapValues { (_, debts) -> debts.sum() },
             history = result.history,
             debtMode = settings.debtMode,
+            winterMode = settings.winterMode,
             isLoading = false
         )
     }.stateIn(

@@ -29,6 +29,7 @@ data class FeedUiState(
     val days: List<FeedDayUi> = emptyList(),
     val exercises: List<Exercise> = emptyList(),
     val lastPlans: Map<Long, Int> = emptyMap(),
+    val winterMode: Boolean = false,
     val isLoading: Boolean = true
 )
 
@@ -77,6 +78,7 @@ class FeedViewModel(
             },
             exercises = exercises,
             lastPlans = entries.lastPlansByExercise(),
+            winterMode = settings.winterMode,
             isLoading = false
         )
     }.stateIn(

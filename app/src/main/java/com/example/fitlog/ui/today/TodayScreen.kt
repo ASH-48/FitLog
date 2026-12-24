@@ -260,6 +260,10 @@ fun TodayScreen(
                             isDragging = isDragging,
                             showDragHandle = state.orderMode == ExerciseOrderMode.MANUAL,
                             winterMode = state.winterMode,
+                            showRemove = state.filterMode == TodayFilterMode.BY_PLAN &&
+                                item.exercise.id in state.extraExerciseIds &&
+                                (item.planned ?: 0) == 0 && item.debt == 0,
+                            onRemove = { viewModel.removeExtraExercise(item.exercise.id) },
                             stopwatch = stopwatches[key],
                             onAdd = { delta -> viewModel.addReps(item.exercise.id, delta) },
                             onExactInput = { exactInputFor = item },
@@ -409,6 +413,8 @@ private fun TodayExerciseCard(
     isDragging: Boolean,
     showDragHandle: Boolean,
     winterMode: Boolean,
+    showRemove: Boolean,
+    onRemove: () -> Unit,
     stopwatch: StopwatchState?,
     onAdd: (Int) -> Unit,
     onExactInput: () -> Unit,
@@ -438,6 +444,9 @@ private fun TodayExerciseCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                if (showRemove) {
+                    TextButton(onClick = onRemove) { Text("Убрать") }
+                }
                 if (showDragHandle) {
                     Box(
                         modifier = dragHandleModifier.size(40.dp),

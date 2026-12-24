@@ -24,6 +24,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.fitlog.ui.common.SnowCapped
 
 @Composable
 fun UpdateAvailableDialog(viewModel: UpdateViewModel) {
@@ -89,9 +90,10 @@ fun UpdateAvailableDialog(viewModel: UpdateViewModel) {
 }
 
 @Composable
-fun UpdateSettingsCard(viewModel: UpdateViewModel) {
+fun UpdateSettingsCard(viewModel: UpdateViewModel, winterMode: Boolean = false) {
     val state by viewModel.uiState.collectAsState()
 
+    SnowCapped(enabled = winterMode, modifier = Modifier.fillMaxWidth()) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -125,5 +127,6 @@ fun UpdateSettingsCard(viewModel: UpdateViewModel) {
                 )
             }
         }
+    }
     }
 }

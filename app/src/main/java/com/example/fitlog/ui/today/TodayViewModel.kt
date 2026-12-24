@@ -51,6 +51,8 @@ data class TodayUiState(
     val exercises: List<TodayExerciseUi> = emptyList(),
     val allExerciseIds: List<Long> = emptyList(),
     val availableToAdd: List<Exercise> = emptyList(),
+    /** Упражнения, вручную добавленные на выбранный день («+ Добавить упражнение»). */
+    val extraExerciseIds: Set<Long> = emptySet(),
     val filterMode: TodayFilterMode = TodayFilterMode.ALL,
     val orderMode: ExerciseOrderMode = ExerciseOrderMode.MANUAL,
     val completedMode: CompletedEntriesMode = CompletedEntriesMode.KEEP,
@@ -250,6 +252,20 @@ class TodayViewModel(
         }
     }
 
+    /** Убирает случайно добавленное упражнение с выбранного дня (записи в БД не трогает). */
+    fun removeExtraExercise(exerciseId: Long) {
+        val epochDay = selectedDate.value.toEpochDay()
+        controls.update { current ->
+            val ids = current.extraByDay[epochDay].orEmpty() - exerciseId
+            val extraByDay = if (ids.isEmpty()) {
+                current.extraByDay - epochDay
+            } else {
+                current.extraByDay + (epochDay to ids)
+            }
+            current.copy(extraByDay = extraByDay)
+        }
+    }
+
     fun addReps(exerciseId: Long, delta: Int) {
         val planned = uiState.value.exercises
             .firstOrNull { it.exercise.id == exerciseId }
@@ -388,6 +404,7 @@ class TodayViewModel(
             availableToAdd = data.exercises
                 .filter { it.exercise.id !in visibleIds && it.exercise.id !in hiddenIds }
                 .map { it.exercise },
+            extraExerciseIds = extraIds,
             filterMode = filter,
             orderMode = data.settings.exerciseOrderMode,
             completedMode = data.settings.completedEntriesMode,
