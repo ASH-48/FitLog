@@ -51,14 +51,23 @@ data class DebtResult(
 }
 
 /**
- * Считает долг отдельно по каждому упражнению в хронологическом порядке (FIFO):
- *  - planned == null или done == null  -> долг не меняется;
+ * Считает долг отдельно по каждому упражнению в хронологическом порядке (FIFO).
+ *
+ * Если на день был план (planned > 0):
+ *  - done == null                     -> долг не меняется;
  *  - done < planned                   -> в очередь дефицитов дня добавляется (planned - done);
- *  - done > planned                   -> excess = done - planned,
- *    requested = sum(debtApplied) при явных скобках, иначе весь excess,
- *    applied = min(requested, excess, текущий долг).
- *    applied списывается из САМЫХ СТАРЫХ дефицитов очереди.
- *    Остаток excess безвозвратно сгорает.
+ *  - done > planned                   -> excess = done - planned, погашение долга.
+ *
+ * Если плана не было (planned == null или planned <= 0), но есть прогресс
+ * (done != null && done > 0):
+ *  - вся выполненная работа считается свободным излишком: excess = done;
+ *  - он гасит текущий накопленный долг по FIFO.
+ *
+ * Для любого излишка:
+ *  requested = sum(debtApplied) при явных скобках, иначе весь excess,
+ *  applied = min(requested, excess, текущий долг).
+ *  applied списывается из САМЫХ СТАРЫХ дефицитов очереди.
+ *  Остаток excess безвозвратно сгорает (в запас на будущее не уходит).
  *
  * После прогона истории по каждому дню с дефицитом:
  *  - все дефициты дня погашены -> CLOSED (✅);
@@ -76,7 +85,13 @@ class CalculateDebtUseCase {
         until: LocalDate? = null
     ): DebtResult {
         val sorted = entries
-            .filter { it.exerciseId != null && it.done != null && it.planned != null }
+            .filter { entry ->
+                entry.exerciseId != null &&
+                    !(
+                        (entry.done == null || entry.done <= 0) &&
+                            (entry.planned == null || entry.planned <= 0)
+                        )
+            }
             .sortedWith(compareBy({ it.dayEpochDay }, { it.id }))
 
         val limit = until?.toEpochDay() ?: Long.MAX_VALUE
@@ -129,72 +144,101 @@ class CalculateDebtUseCase {
         val appliedByDay = mutableMapOf<Long, MutableMap<Long, Int>>()
         val runningDebt = mutableMapOf<Long, Int>()
 
+        fun repay(
+            entry: DebtEntry,
+            exerciseId: Long,
+            queue: ArrayDeque<DeficitNode>,
+            currentDebt: Int,
+            excess: Int
+        ): Int {
+            // Явные скобки из блокнота ограничивают погашение,
+            // обычный ввод в приложении (скобок нет) гасит долг автоматически.
+            val requested = if (entry.debtApplied.isNotEmpty()) {
+                entry.debtApplied.sum()
+            } else {
+                excess
+            }
+            var toApply = minOf(requested, excess, currentDebt)
+            val appliedTotal = toApply
+            val closedDays = mutableListOf<Long>()
+
+            while (toApply > 0 && queue.isNotEmpty()) {
+                val oldest = queue.first()
+                val applied = minOf(toApply, oldest.outstanding)
+                oldest.repaid += applied
+                toApply -= applied
+                if (oldest.isClosed) {
+                    closedDays += oldest.dayEpochDay
+                    queue.removeFirst()
+                }
+            }
+
+            if (appliedTotal <= 0) return currentDebt
+            val debtAfter = currentDebt - appliedTotal
+            val dayApplied = appliedByDay.getOrPut(entry.dayEpochDay) { mutableMapOf() }
+            dayApplied[exerciseId] = (dayApplied[exerciseId] ?: 0) + appliedTotal
+            history.getOrPut(exerciseId) { mutableListOf() } += DebtEvent(
+                dayEpochDay = entry.dayEpochDay,
+                entryId = entry.id,
+                kind = DebtEventKind.REPAYMENT,
+                amount = appliedTotal,
+                debtAfter = debtAfter,
+                rawLine = entry.rawLine,
+                closedDayEpochDays = closedDays.distinct()
+            )
+            return debtAfter
+        }
+
         for (entry in entries) {
             val exerciseId = entry.exerciseId ?: continue
-            val done = entry.done ?: continue
-            val planned = entry.planned ?: continue
+            val done = entry.done
+            val planned = entry.planned
             val queue = queues.getOrPut(exerciseId) { ArrayDeque() }
             var debt = runningDebt.getOrDefault(exerciseId, 0)
 
-            when {
-                done < planned -> {
-                    val node = DeficitNode(
-                        entryId = entry.id,
-                        dayEpochDay = entry.dayEpochDay,
-                        amount = planned - done
-                    )
-                    queue.addLast(node)
-                    allDeficits.getOrPut(exerciseId) { mutableListOf() } += node
-                    debt += node.amount
-                    history.getOrPut(exerciseId) { mutableListOf() } += DebtEvent(
-                        dayEpochDay = entry.dayEpochDay,
-                        entryId = entry.id,
-                        kind = DebtEventKind.DEFICIT,
-                        amount = node.amount,
-                        debtAfter = debt,
-                        rawLine = entry.rawLine
-                    )
-                }
+            if (planned != null && planned > 0) {
+                // Без явного «сделано» запись с планом долг не меняет.
+                if (done != null) {
+                    when {
+                        done < planned -> {
+                            val node = DeficitNode(
+                                entryId = entry.id,
+                                dayEpochDay = entry.dayEpochDay,
+                                amount = planned - done
+                            )
+                            queue.addLast(node)
+                            allDeficits.getOrPut(exerciseId) { mutableListOf() } += node
+                            debt += node.amount
+                            history.getOrPut(exerciseId) { mutableListOf() } += DebtEvent(
+                                dayEpochDay = entry.dayEpochDay,
+                                entryId = entry.id,
+                                kind = DebtEventKind.DEFICIT,
+                                amount = node.amount,
+                                debtAfter = debt,
+                                rawLine = entry.rawLine
+                            )
+                        }
 
-                done > planned -> {
-                    val excess = done - planned
-                    // Явные скобки из блокнота ограничивают погашение,
-                    // обычный ввод в приложении (скобок нет) гасит долг автоматически.
-                    val requested = if (entry.debtApplied.isNotEmpty()) {
-                        entry.debtApplied.sum()
-                    } else {
-                        excess
-                    }
-                    var toApply = minOf(requested, excess, debt)
-                    val appliedTotal = toApply
-                    val closedDays = mutableListOf<Long>()
-
-                    while (toApply > 0 && queue.isNotEmpty()) {
-                        val oldest = queue.first()
-                        val applied = minOf(toApply, oldest.outstanding)
-                        oldest.repaid += applied
-                        toApply -= applied
-                        if (oldest.isClosed) {
-                            closedDays += oldest.dayEpochDay
-                            queue.removeFirst()
+                        done > planned -> {
+                            debt = repay(
+                                entry = entry,
+                                exerciseId = exerciseId,
+                                queue = queue,
+                                currentDebt = debt,
+                                excess = done - planned
+                            )
                         }
                     }
-
-                    if (appliedTotal > 0) {
-                        debt -= appliedTotal
-                        val dayApplied = appliedByDay.getOrPut(entry.dayEpochDay) { mutableMapOf() }
-                        dayApplied[exerciseId] = (dayApplied[exerciseId] ?: 0) + appliedTotal
-                        history.getOrPut(exerciseId) { mutableListOf() } += DebtEvent(
-                            dayEpochDay = entry.dayEpochDay,
-                            entryId = entry.id,
-                            kind = DebtEventKind.REPAYMENT,
-                            amount = appliedTotal,
-                            debtAfter = debt,
-                            rawLine = entry.rawLine,
-                            closedDayEpochDays = closedDays.distinct()
-                        )
-                    }
                 }
+            } else if (done != null && done > 0) {
+                // День без плана: вся выполненная работа — свободный излишек.
+                debt = repay(
+                    entry = entry,
+                    exerciseId = exerciseId,
+                    queue = queue,
+                    currentDebt = debt,
+                    excess = done
+                )
             }
 
             runningDebt[exerciseId] = debt

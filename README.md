@@ -102,21 +102,28 @@ app/src/main/java/com/example/fitlog/
 упражнению:
 
 ```
-planned == null || done == null -> без изменений
-done < planned                 -> в очередь дефицитов дня: (planned - done)
-done > planned                 -> excess = done - planned
-                                  requested = sum(debtApplied), если скобки заданы,
-                                              иначе весь excess
-                                  applied = min(requested, excess, debt)
-                                  applied списывается из самых старых дефицитов FIFO
-                                  остаток excess сгорает
+плана нет (planned == null или planned <= 0):
+    если done == null или done <= 0 -> без изменений
+    иначе excess = done  // вся работа — свободный излишек
+
+план есть (planned > 0):
+    done == null -> без изменений
+    done < planned -> в очередь дефицитов дня: (planned - done)
+    done > planned -> excess = done - planned
+
+погашение излишком (excess > 0):
+    requested = sum(debtApplied), если скобки заданы, иначе весь excess
+    applied = min(requested, excess, debt)
+    applied списывается из самых старых дефицитов FIFO
+    остаток excess сгорает (в запас на будущее не уходит)
 ```
 
 Явные скобки из блокнота ограничивают погашение (совместимость со старыми
 записями), обычный ввод в приложении гасит долг автоматически.
 `DebtResult.appliedByDay` хранит фактически погашенную сумму по дням и
-упражнениям (включая авто-погашение перевыполнением), поэтому бейдж на
-«Сегодня» сразу уменьшается при перевыполнении текущего занятия.
+упражнениям (включая авто-погашение перевыполнением и работу в дни без плана),
+поэтому бейдж на «Сегодня» сразу уменьшается, а статус прошлого дня меняется с
+`⭕` на `✅` после полного погашения.
 
 После прогона истории:
 
@@ -281,9 +288,9 @@ Release APK подписывается ключом из локального `k
 (файл и `keystore/` не попадают в git). Этот ключ нужно сохранить и использовать
 для всех будущих версий, иначе Android не установит обновление поверх.
 
-Юнит-тесты (143, включая шаблонный):
+Юнит-тесты (150, включая шаблонный):
 - `NoteParserTest` — 23;
-- `CalculateDebtUseCaseTest` — 29 (включая понедельный режим и `appliedByDay`);
+- `CalculateDebtUseCaseTest` — 36 (включая понедельный режим, `appliedByDay` и погашение в дни без плана);
 - `DefaultExerciseResolverTest` — 5;
 - `PlanScheduleTest` — 4;
 - `EffectivePlanTest` — 5 (штраф TikTok в плане дня);

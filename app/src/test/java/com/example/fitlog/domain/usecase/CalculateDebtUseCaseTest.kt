@@ -155,14 +155,87 @@ class CalculateDebtUseCaseTest {
     }
 
     @Test
-    fun `entry without plan does not change debt`() {
+    fun `entry without plan repays debt with all done`() {
         val result = useCase(
             listOf(
-                entry(1, 1, done = 0, planned = 20),
-                entry(2, 2, done = 50, planned = null)
+                entry(1, 1, done = 0, planned = 20), // долг 20
+                entry(2, 2, done = 50, planned = null) // свободный excess 50 -> applied 20
+            )
+        )
+        assertEquals(0, result.byExercise[1])
+        assertEquals(20, result.appliedByDay[2]?.get(1))
+        assertEquals(DayStatus.CLOSED, result.autoDayStatuses[1])
+    }
+
+    @Test
+    fun `entry with zero plan repays debt as free excess`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 0, planned = 30), // долг 30
+                entry(2, 2, done = 10, planned = 0)
             )
         )
         assertEquals(20, result.byExercise[1])
+        assertEquals(10, result.appliedByDay[2]?.get(1))
+        assertEquals(DayStatus.OPEN, result.autoDayStatuses[1])
+    }
+
+    @Test
+    fun `partial no plan repayment keeps old day open`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 0, planned = 30),
+                entry(2, 2, done = 12, planned = null)
+            )
+        )
+        assertEquals(18, result.byExercise[1])
+        assertEquals(12, result.appliedByDay[2]?.get(1))
+        assertEquals(DayStatus.OPEN, result.autoDayStatuses[1])
+    }
+
+    @Test
+    fun `no plan progress changes old day status from open to closed`() {
+        val deficit = entry(1, 1, done = 0, planned = 30)
+
+        val partial = useCase(
+            listOf(deficit, entry(2, 2, done = 10, planned = null))
+        )
+        assertEquals(DayStatus.OPEN, partial.autoDayStatuses[1])
+
+        val full = useCase(
+            listOf(deficit, entry(2, 2, done = 30, planned = null))
+        )
+        assertEquals(DayStatus.CLOSED, full.autoDayStatuses[1])
+        assertEquals(0, full.byExercise[1] ?: 0)
+        assertEquals(30, full.appliedByDay[2]?.get(1))
+    }
+
+    @Test
+    fun `no plan excess with brackets is limited by brackets`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 0, planned = 100), // долг 100
+                entry(2, 2, done = 100, planned = null, applied = listOf(10))
+            )
+        )
+        assertEquals(90, result.byExercise[1])
+        assertEquals(10, result.appliedByDay[2]?.get(1))
+        assertEquals(DayStatus.OPEN, result.autoDayStatuses[1])
+    }
+
+    @Test
+    fun `no plan excess beyond debt does not carry over to future deficit`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 0, planned = 10), // долг 10
+                entry(2, 2, done = 100, planned = null), // applied 10, остаток 90 сгорает
+                entry(3, 3, done = 0, planned = 20) // новый долг 20
+            )
+        )
+        assertEquals(20, result.byExercise[1])
+        assertEquals(10, result.appliedByDay[2]?.get(1))
+        assertEquals(DayStatus.CLOSED, result.autoDayStatuses[1])
+        assertEquals(DayStatus.OPEN, result.autoDayStatuses[3])
     }
 
     @Test
@@ -392,5 +465,48 @@ class CalculateDebtUseCaseTest {
 
         val weekly = useCase(entries, DebtMode.WEEKLY, until = monday.plusDays(1))
         assertEquals(DayStatus.CLOSED, weekly.autoDayStatuses[monday.toEpochDay()])
+    }
+
+    @Test
+    fun `weekly mode no plan progress repays debt inside same week`() {
+        val monday = LocalDate.of(2026, 1, 5)
+        val tuesday = monday.plusDays(1)
+        val deficit = entry(1, monday.toEpochDay(), done = 0, planned = 30)
+
+        val partial = useCase(
+            listOf(deficit, entry(2, tuesday.toEpochDay(), done = 20, planned = null)),
+            DebtMode.WEEKLY,
+            until = tuesday
+        )
+        assertEquals(10, partial.byExercise[1])
+        assertEquals(20, partial.appliedByDay[tuesday.toEpochDay()]?.get(1))
+        assertEquals(DayStatus.OPEN, partial.autoDayStatuses[monday.toEpochDay()])
+
+        val full = useCase(
+            listOf(deficit, entry(2, tuesday.toEpochDay(), done = 30, planned = null)),
+            DebtMode.WEEKLY,
+            until = tuesday
+        )
+        assertEquals(0, full.byExercise[1] ?: 0)
+        assertEquals(30, full.appliedByDay[tuesday.toEpochDay()]?.get(1))
+        assertEquals(DayStatus.CLOSED, full.autoDayStatuses[monday.toEpochDay()])
+    }
+
+    @Test
+    fun `weekly mode does not repay previous week debt on no plan day`() {
+        val sunday = LocalDate.of(2026, 1, 11)
+        val monday = sunday.plusDays(1)
+        val weekly = useCase(
+            listOf(
+                entry(1, sunday.toEpochDay(), done = 0, planned = 10),
+                entry(2, monday.toEpochDay(), done = 10, planned = null)
+            ),
+            DebtMode.WEEKLY,
+            until = monday
+        )
+
+        assertEquals(0, weekly.byExercise[1] ?: 0)
+        assertEquals(null, weekly.appliedByDay[monday.toEpochDay()]?.get(1))
+        assertEquals(DayStatus.OPEN, weekly.autoDayStatuses[sunday.toEpochDay()])
     }
 }
