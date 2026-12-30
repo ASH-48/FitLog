@@ -75,9 +75,9 @@ fun TimeFieldsInput(
             value = state.minutes,
             onValueChange = { raw ->
                 val previousLength = state.minutes.length
-                val digits = raw.filter(Char::isDigit).take(3)
-                state.minutes = TimeFormatUtils.sanitizePart(raw, maxDigits = 3)
-                if (digits.length == 2 && previousLength < 2) {
+                val sanitized = TimeFormatUtils.sanitizePart(raw, maxDigits = 3)
+                state.minutes = sanitized
+                if (sanitized.length == 2 && previousLength < 2) {
                     secondsFocus.requestFocus()
                 }
             },
@@ -99,9 +99,9 @@ fun TimeFieldsInput(
             value = state.seconds,
             onValueChange = { raw ->
                 val previousLength = state.seconds.length
-                val digits = raw.filter(Char::isDigit).take(2)
-                state.seconds = TimeFormatUtils.sanitizePart(raw, maxDigits = 2, maxValue = 59)
-                if (digits.length == 2 && previousLength < 2) {
+                val sanitized = TimeFormatUtils.sanitizePart(raw, maxDigits = 2, maxValue = 59)
+                state.seconds = sanitized
+                if (sanitized.length == 2 && previousLength < 2) {
                     millisFocus.requestFocus()
                 }
             },
