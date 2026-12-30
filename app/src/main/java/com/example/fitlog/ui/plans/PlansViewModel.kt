@@ -157,14 +157,17 @@ class PlansViewModel(
 
     fun setTikTokEnabled(enabled: Boolean) {
         settingsRepository.setTikTokPenaltyEnabled(enabled)
+        fillMissedPlans(recheckYesterday = true)
     }
 
     fun setTikTokTarget(exerciseId: Long) {
         settingsRepository.setTikTokTargetExercise(exerciseId)
+        fillMissedPlans(recheckYesterday = true)
     }
 
     fun setTikTokRepsPerHour(reps: Int) {
         settingsRepository.setTikTokRepsPerHour(reps)
+        fillMissedPlans(recheckYesterday = true)
     }
 
     fun setTheme(theme: ThemeChoice) {
@@ -214,9 +217,9 @@ class PlansViewModel(
         }
     }
 
-    private fun fillMissedPlans() {
+    private fun fillMissedPlans(recheckYesterday: Boolean = false) {
         viewModelScope.launch {
-            planRepository.fillMissedPlans(usageProvider)
+            planRepository.fillMissedPlans(usageProvider, recheckYesterday)
         }
     }
 }

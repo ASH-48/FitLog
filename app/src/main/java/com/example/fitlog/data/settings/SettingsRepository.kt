@@ -48,6 +48,9 @@ class SettingsRepository(context: Context) {
     fun setTikTokRepsPerHour(reps: Int) =
         update { it.copy(tiktokRepsPerHour = reps.coerceAtLeast(0)) }
 
+    fun setPlanFilledThroughEpochDay(epochDay: Long) =
+        update { it.copy(planFilledThroughEpochDay = epochDay) }
+
     fun setTheme(theme: ThemeChoice) = update { it.copy(theme = theme) }
 
     fun setExerciseOrderMode(mode: ExerciseOrderMode) =
@@ -87,6 +90,7 @@ class SettingsRepository(context: Context) {
             .putLong(KEY_TIKTOK_TARGET, next.tiktokTargetExerciseId)
             .putInt(KEY_TIKTOK_REPS, next.tiktokRepsPerHour)
             .putLong(KEY_TRACKING_START, next.planTrackingStartEpochDay)
+            .putLong(KEY_PLAN_FILLED_THROUGH, next.planFilledThroughEpochDay)
             .putString(KEY_THEME, next.theme.name)
             .putString(KEY_EXERCISE_ORDER, next.exerciseOrderMode.name)
             .putString(KEY_COMPLETED_MODE, next.completedEntriesMode.name)
@@ -118,6 +122,12 @@ class SettingsRepository(context: Context) {
             tiktokTargetExerciseId = prefs.getLong(KEY_TIKTOK_TARGET, 5L),
             tiktokRepsPerHour = prefs.getInt(KEY_TIKTOK_REPS, 10),
             planTrackingStartEpochDay = trackingStart,
+            // При обновлении ключа ещё нет: перепроверим все дни с начала
+            // отслеживания, чтобы досоздать пропущенные планы вроде 29.12.
+            planFilledThroughEpochDay = prefs.getLong(
+                KEY_PLAN_FILLED_THROUGH,
+                trackingStart - 1
+            ),
             theme = prefs.getString(KEY_THEME, null)
                 ?.let { runCatching { ThemeChoice.valueOf(it) }.getOrNull() }
                 ?: ThemeChoice.SYSTEM,
@@ -149,6 +159,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_TIKTOK_TARGET = "tiktok_target_exercise"
         private const val KEY_TIKTOK_REPS = "tiktok_reps_per_hour"
         private const val KEY_TRACKING_START = "plan_tracking_start"
+        private const val KEY_PLAN_FILLED_THROUGH = "plan_filled_through"
         private const val KEY_THEME = "theme"
         private const val KEY_EXERCISE_ORDER = "exercise_order_mode"
         private const val KEY_COMPLETED_MODE = "completed_entries_mode"

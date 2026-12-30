@@ -13,18 +13,35 @@ import com.example.fitlog.domain.model.PlanSchedule
 import com.example.fitlog.domain.model.PlanScope
 import com.example.fitlog.domain.model.PlannedExercise
 import com.example.fitlog.domain.model.ScheduleMode
+import com.example.fitlog.domain.model.effectiveDayPlan
 import com.example.fitlog.domain.usage.TikTokUsageProvider
 import com.example.fitlog.domain.usecase.CalculateTikTokPenaltyUseCase
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** С какого дня досоздавать пропущенные планы (включительно). */
+internal fun planFillStartEpochDay(
+    trackingStartEpochDay: Long,
+    filledThroughEpochDay: Long,
+    yesterdayEpochDay: Long,
+    recheckYesterday: Boolean
+): Long {
+    val pendingFrom = maxOf(trackingStartEpochDay, filledThroughEpochDay + 1)
+    if (!recheckYesterday) return pendingFrom
+    return minOf(pendingFrom, maxOf(trackingStartEpochDay, yesterdayEpochDay))
+}
 
 class PlanRepository(
     private val database: AppDatabase,
     private val settingsRepository: SettingsRepository,
     private val calculatePenalty: CalculateTikTokPenaltyUseCase
 ) {
+
+    private val fillMutex = Mutex()
 
     val schedule: Flow<PlanSchedule> = combine(
         database.planDao().observeRules(),
@@ -76,33 +93,49 @@ class PlanRepository(
     }
 
     /**
-     * Автосоздание записей 0/План за пропущенные дни:
-     * от последней записи (или начала отслеживания) до вчера включительно.
+     * Автосоздание записей 0/План за пропущенные дни.
+     *
+     * Обрабатываются все дни с начала отслеживания до вчера включительно,
+     * которые ещё не были обработаны (водяной знак
+     * [SettingsRepository.setPlanFilledThroughEpochDay]). Наличие записей в
+     * более поздних днях больше не скрывает пропущенный день вроде 29.12.
+     * Уже существующие записи дня не трогаются, поэтому удалённые вручную
+     * записи не воскресают.
+     *
+     * @param recheckYesterday перепроверить вчерашний день (например, после
+     *   смены настроек TikTok, чтобы добавить штраф к ещё не заполненному дню).
      */
-    suspend fun fillMissedPlans(usageProvider: TikTokUsageProvider) {
+    suspend fun fillMissedPlans(
+        usageProvider: TikTokUsageProvider,
+        recheckYesterday: Boolean = false
+    ) = fillMutex.withLock {
         val settings = settingsRepository.settings.value
         val schedule = currentSchedule()
-        if (schedule.mode == ScheduleMode.NONE) return
+        val tiktokActive = settings.tiktokPenaltyEnabled && usageProvider.hasAccess()
+        if (schedule.mode == ScheduleMode.NONE && !tiktokActive) return@withLock
 
         // Записи ссылаются на упражнения по FK; справочник мог ещё не загрузиться.
         if (database.exerciseDao().count() == 0) {
             Seed.populate(database.exerciseDao(), database.notificationPhraseDao())
         }
+        val existingExerciseIds = database.exerciseDao().getExercises().map { it.id }.toSet()
 
         val yesterday = LocalDate.now().minusDays(1)
-        val lastEntryDay = database.entryDao().maxDayEpochDay()
-        val startEpochDay = maxOf(
-            settings.planTrackingStartEpochDay,
-            (lastEntryDay ?: (settings.planTrackingStartEpochDay - 1)) + 1
+        val yesterdayEpochDay = yesterday.toEpochDay()
+        val startEpochDay = planFillStartEpochDay(
+            trackingStartEpochDay = settings.planTrackingStartEpochDay,
+            filledThroughEpochDay = settings.planFilledThroughEpochDay,
+            yesterdayEpochDay = yesterdayEpochDay,
+            recheckYesterday = recheckYesterday
         )
-        if (startEpochDay > yesterday.toEpochDay()) return
+        if (startEpochDay > yesterdayEpochDay) return@withLock
 
         val dates = generateSequence(LocalDate.ofEpochDay(startEpochDay)) { it.plusDays(1) }
             .takeWhile { !it.isAfter(yesterday) }
             .toList()
 
         val penalties: Map<LocalDate, Int> =
-            if (settings.tiktokPenaltyEnabled && usageProvider.hasAccess()) {
+            if (tiktokActive) {
                 dates.associateWith { date ->
                     calculatePenalty(
                         usageProvider.usageOn(date.minusDays(1)).minutes,
@@ -115,24 +148,29 @@ class PlanRepository(
 
         database.withTransaction {
             for (date in dates) {
-                val dayPlan = schedule.planFor(date)
+                val epochDay = date.toEpochDay()
+                val penalty = penalties[date] ?: 0
+                val dayPlan = effectiveDayPlan(
+                    dayPlan = schedule.planFor(date),
+                    tiktokPenalty = penalty,
+                    tiktokTargetExerciseId = settings.tiktokTargetExerciseId
+                )
                 if (dayPlan.isEmpty()) continue
 
-                val epochDay = date.toEpochDay()
                 val existingIds = database.entryDao()
                     .getForDay(epochDay)
                     .mapNotNull { it.exerciseId }
                     .toSet()
 
                 for (planned in dayPlan) {
-                    if (planned.exerciseId in existingIds || planned.reps <= 0) continue
-
-                    val penalty = if (planned.exerciseId == settings.tiktokTargetExerciseId) {
-                        penalties[date] ?: 0
-                    } else {
-                        0
+                    if (
+                        planned.exerciseId in existingIds ||
+                        planned.exerciseId !in existingExerciseIds ||
+                        planned.reps <= 0
+                    ) {
+                        continue
                     }
-                    val totalPlan = planned.reps + penalty
+                    val totalPlan = planned.reps
 
                     database.dayDao().insertIfMissing(DayEntity(epochDay = epochDay))
                     database.entryDao().insert(
@@ -147,6 +185,10 @@ class PlanRepository(
                 }
             }
         }
+
+        settingsRepository.setPlanFilledThroughEpochDay(
+            maxOf(settings.planFilledThroughEpochDay, yesterdayEpochDay)
+        )
     }
 
     companion object {

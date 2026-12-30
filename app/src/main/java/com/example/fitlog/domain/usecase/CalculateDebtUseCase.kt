@@ -43,7 +43,9 @@ data class DebtResult(
     val byExercise: Map<Long, Int> = emptyMap(),
     /** Авто-статусы только для дней, где был невыполненный план. */
     val autoDayStatuses: Map<Long, DayStatus> = emptyMap(),
-    val history: Map<Long, List<DebtEvent>> = emptyMap()
+    val history: Map<Long, List<DebtEvent>> = emptyMap(),
+    /** Фактически погашено за день: dayEpochDay -> exerciseId -> сумма. */
+    val appliedByDay: Map<Long, Map<Long, Int>> = emptyMap()
 ) {
     val total: Int get() = byExercise.values.sum()
 }
@@ -92,6 +94,7 @@ class CalculateDebtUseCase {
 
         val statuses = mutableMapOf<Long, DayStatus>()
         val history = mutableMapOf<Long, MutableList<DebtEvent>>()
+        val appliedByDay = mutableMapOf<Long, MutableMap<Long, Int>>()
         var currentWeekDebts: Map<Long, Int> = emptyMap()
 
         groups.toSortedMap().forEach { (weekStart, weekEntries) ->
@@ -99,6 +102,12 @@ class CalculateDebtUseCase {
             statuses.putAll(segment.autoDayStatuses)
             segment.history.forEach { (exerciseId, events) ->
                 history.getOrPut(exerciseId) { mutableListOf() } += events
+            }
+            segment.appliedByDay.forEach { (day, applied) ->
+                val target = appliedByDay.getOrPut(day) { mutableMapOf() }
+                applied.forEach { (exerciseId, amount) ->
+                    target[exerciseId] = (target[exerciseId] ?: 0) + amount
+                }
             }
             if (weekStart == currentWeekStart) {
                 currentWeekDebts = segment.byExercise
@@ -108,7 +117,8 @@ class CalculateDebtUseCase {
         return DebtResult(
             byExercise = currentWeekDebts,
             autoDayStatuses = statuses,
-            history = history.mapValues { (_, events) -> events.toList() }
+            history = history.mapValues { (_, events) -> events.toList() },
+            appliedByDay = appliedByDay.mapValues { (_, applied) -> applied.toMap() }
         )
     }
 
@@ -116,6 +126,7 @@ class CalculateDebtUseCase {
         val queues = mutableMapOf<Long, ArrayDeque<DeficitNode>>()
         val allDeficits = mutableMapOf<Long, MutableList<DeficitNode>>()
         val history = mutableMapOf<Long, MutableList<DebtEvent>>()
+        val appliedByDay = mutableMapOf<Long, MutableMap<Long, Int>>()
         val runningDebt = mutableMapOf<Long, Int>()
 
         for (entry in entries) {
@@ -171,6 +182,8 @@ class CalculateDebtUseCase {
 
                     if (appliedTotal > 0) {
                         debt -= appliedTotal
+                        val dayApplied = appliedByDay.getOrPut(entry.dayEpochDay) { mutableMapOf() }
+                        dayApplied[exerciseId] = (dayApplied[exerciseId] ?: 0) + appliedTotal
                         history.getOrPut(exerciseId) { mutableListOf() } += DebtEvent(
                             dayEpochDay = entry.dayEpochDay,
                             entryId = entry.id,
@@ -203,7 +216,8 @@ class CalculateDebtUseCase {
         return DebtResult(
             byExercise = byExercise,
             autoDayStatuses = autoStatuses,
-            history = history.mapValues { (_, events) -> events.toList() }
+            history = history.mapValues { (_, events) -> events.toList() },
+            appliedByDay = appliedByDay.mapValues { (_, applied) -> applied.toMap() }
         )
     }
 

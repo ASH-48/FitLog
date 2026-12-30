@@ -48,6 +48,43 @@ class CalculateDebtUseCaseTest {
     }
 
     @Test
+    fun `automatic repayment is reported in appliedByDay`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 45, planned = 60), // долг 15
+                entry(2, 2, done = 100, planned = 40) // excess 60 -> applied 15
+            )
+        )
+        assertEquals(15, result.appliedByDay[2]?.get(1))
+    }
+
+    @Test
+    fun `explicit bracket repayment is reported in appliedByDay`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 0, planned = 100),
+                entry(2, 2, done = 100, planned = 40, applied = listOf(10))
+            )
+        )
+        assertEquals(10, result.appliedByDay[2]?.get(1))
+    }
+
+    @Test
+    fun `day with both shortfall and repayment reports actual applied amount`() {
+        val result = useCase(
+            listOf(
+                entry(1, 1, exerciseId = 1, done = 0, planned = 10),
+                entry(2, 1, exerciseId = 2, done = 0, planned = 20),
+                entry(3, 2, exerciseId = 1, done = 50, planned = 20),
+                entry(4, 2, exerciseId = 2, done = 0, planned = 10)
+            )
+        )
+        assertEquals(10, result.appliedByDay[2]?.get(1))
+        assertEquals(0, result.byExercise[1])
+        assertEquals(30, result.byExercise[2]) // 20 + 10
+    }
+
+    @Test
     fun `explicit brackets limit automatic repayment`() {
         val result = useCase(
             listOf(

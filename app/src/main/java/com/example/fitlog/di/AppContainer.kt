@@ -18,11 +18,15 @@ import com.example.fitlog.remind.ReminderScheduler
 import com.example.fitlog.update.CheckForUpdatesUseCase
 import com.example.fitlog.update.UpdateCheckWorker
 import com.example.fitlog.update.UpdateNotifier
+import java.time.Duration
+import java.time.ZonedDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** Простой ручной DI-контейнер приложения. */
@@ -79,6 +83,13 @@ class AppContainer(context: Context) {
         openUpdateRequests.update { it + 1 }
     }
 
+    /** Досоздаёт пропущенные плановые дни (в т.ч. после смены даты). */
+    fun fillMissedPlansNow() {
+        applicationScope.launch {
+            planRepository.fillMissedPlans(screenTimeTracker)
+        }
+    }
+
     init {
         applicationScope.launch {
             // Досоздаём пропущенные плановые дни при запуске приложения.
@@ -86,6 +97,16 @@ class AppContainer(context: Context) {
             reminderNotifier.ensureChannel()
             if (settingsRepository.settings.value.notificationsEnabled) {
                 reminderScheduler.schedule()
+            }
+        }
+        applicationScope.launch {
+            // Процесс может жить через полночь: закрываем вчерашний день сами.
+            while (isActive) {
+                val now = ZonedDateTime.now()
+                val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+                val waitMillis = Duration.between(now, nextMidnight).toMillis() + 1_000L
+                delay(waitMillis.coerceAtLeast(1_000L))
+                planRepository.fillMissedPlans(screenTimeTracker)
             }
         }
         updateNotifier.ensureChannel()

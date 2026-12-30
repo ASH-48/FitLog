@@ -9,16 +9,17 @@ import com.example.fitlog.data.settings.SettingsRepository
 import com.example.fitlog.domain.model.AppSettings
 import com.example.fitlog.domain.model.CompletedEntriesMode
 import com.example.fitlog.domain.model.DebtMode
+import com.example.fitlog.domain.model.EntryRecord
 import com.example.fitlog.domain.model.Exercise
 import com.example.fitlog.domain.model.ExerciseOrderMode
 import com.example.fitlog.domain.model.ExerciseUnit
 import com.example.fitlog.domain.model.ScheduleMode
 import com.example.fitlog.domain.model.TodayFilterMode
+import com.example.fitlog.domain.model.effectiveDayPlan
 import com.example.fitlog.domain.usage.TikTokUsageProvider
 import com.example.fitlog.domain.usecase.CalculateDebtUseCase
 import com.example.fitlog.domain.usecase.CalculateTikTokPenaltyUseCase
 import com.example.fitlog.domain.usecase.toDebtEntry
-import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -38,6 +39,24 @@ enum class PlanSource { NONE, ENTRY, SCHEDULE, TIKTOK }
  */
 internal fun todayDisplayDebt(debtBeforeSelectedDate: Int, todayApplied: Int): Int =
     maxOf(0, debtBeforeSelectedDate - todayApplied)
+
+/**
+ * Долг на начало выбранного дня по итогам самого дня:
+ * конец дня = начало + недобор дня − фактически погашено в этот день.
+ */
+internal fun todayDebtBeforeDate(
+    debtAtEndOfSelectedDate: Int,
+    appliedOnSelectedDate: Int,
+    deficitOnSelectedDate: Int
+): Int = maxOf(0, debtAtEndOfSelectedDate + appliedOnSelectedDate - deficitOnSelectedDate)
+
+/** Недобор выбранного дня по упражнению (только записи с планом). */
+internal fun dayDeficit(entries: List<EntryRecord>): Int =
+    entries.sumOf { entry ->
+        val done = entry.done
+        val planned = entry.planned
+        if (done != null && planned != null && done < planned) planned - done else 0
+    }
 
 data class TodayExerciseUi(
     val exercise: Exercise,
@@ -128,12 +147,12 @@ class TodayViewModel(
         settingsRepository.settings
     ) { date, entries, exercises, schedule, settings ->
         val epochDay = date.toEpochDay()
-        // Бейдж на «Сегодня» — долг на конец предыдущего дня: недобор самого
-        // выбранного дня не должен показываться как долг.
+        // Считаем долг включительно по выбранный день: так видно фактическое
+        // погашение (в т.ч. автоматическое от перевыполнения), а не только скобки.
         val debtResult = calculateDebt(
             entries = entries.map { it.toDebtEntry() },
             mode = settings.debtMode,
-            until = date.minusDays(1)
+            until = date
         )
 
         val hasAccess = usageProvider.hasAccess()
@@ -144,6 +163,11 @@ class TodayViewModel(
         }
         val tiktokPenalty = calculatePenalty(tiktokMinutes, settings.tiktokRepsPerHour)
         val scheduledPlan = schedule.planFor(date)
+        val effectivePlan = effectiveDayPlan(
+            dayPlan = scheduledPlan,
+            tiktokPenalty = tiktokPenalty,
+            tiktokTargetExerciseId = settings.tiktokTargetExerciseId
+        )
 
         TodayData(
             date = date,
@@ -165,23 +189,23 @@ class TodayViewModel(
                     } else {
                         0
                     }
+                    val effectivePlanned = effectivePlan
+                        .firstOrNull { it.exerciseId == exercise.id }
+                        ?.reps
 
-                    val planned = when {
-                        explicitPlan != null -> explicitPlan
-                        scheduled != null -> scheduled + penalty
-                        penalty > 0 -> penalty
-                        else -> null
-                    }
+                    val planned = explicitPlan ?: effectivePlanned
 
-                    // В понедельном режиме в понедельник старый долг уже сгорел.
-                    val debtBefore = if (
-                        settings.debtMode == DebtMode.WEEKLY && date.dayOfWeek == DayOfWeek.MONDAY
-                    ) {
-                        0
-                    } else {
-                        debtResult.byExercise[exercise.id] ?: 0
-                    }
-                    val todayApplied = dayEntries.sumOf { it.debtApplied.sum() }
+                    // Бейдж на «Сегодня» — долг на конец предыдущего дня: недобор
+                    // самого выбранного дня не показывается, а фактическое погашение
+                    // (включая авто-погашение перевыполнением) уменьшает долг.
+                    val debtAtEnd = debtResult.byExercise[exercise.id] ?: 0
+                    val appliedToday = debtResult.appliedByDay[epochDay]?.get(exercise.id) ?: 0
+                    val deficitToday = dayDeficit(dayEntries)
+                    val debtBefore = todayDebtBeforeDate(
+                        debtAtEndOfSelectedDate = debtAtEnd,
+                        appliedOnSelectedDate = appliedToday,
+                        deficitOnSelectedDate = deficitToday
+                    )
 
                     TodayExerciseUi(
                         exercise = exercise,
@@ -193,7 +217,7 @@ class TodayViewModel(
                             penalty > 0 -> PlanSource.TIKTOK
                             else -> PlanSource.NONE
                         },
-                        debt = todayDisplayDebt(debtBefore, todayApplied),
+                        debt = todayDisplayDebt(debtBefore, appliedToday),
                         tiktokMinutes = if (settings.tiktokTargetExerciseId == exercise.id) {
                             tiktokMinutes
                         } else {

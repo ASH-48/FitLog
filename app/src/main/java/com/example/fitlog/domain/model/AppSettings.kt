@@ -15,6 +15,8 @@ data class AppSettings(
     val tiktokRepsPerHour: Int = 10,
     /** С какого дня начинать автосоздание пропущенных планов. */
     val planTrackingStartEpochDay: Long = LocalDate.now().toEpochDay(),
+    /** Последний день, по который пропущенные планы уже обработаны. */
+    val planFilledThroughEpochDay: Long = planTrackingStartEpochDay - 1,
     val theme: ThemeChoice = ThemeChoice.SYSTEM,
     val notificationsEnabled: Boolean = false,
     val reminderHour: Int = 19,
