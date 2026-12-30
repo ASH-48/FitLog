@@ -251,7 +251,8 @@ private fun EntryPreview(entry: ParsedEntry) {
                     done = entry.done,
                     planned = entry.planned,
                     debtApplied = entry.debtApplied,
-                    unit = entry.exerciseUnit ?: ExerciseUnit.REPS
+                    unit = entry.exerciseUnit ?: ExerciseUnit.REPS,
+                    timeFormat = entry.exerciseTimeFormat
                 ),
                 style = MaterialTheme.typography.titleSmall
             )

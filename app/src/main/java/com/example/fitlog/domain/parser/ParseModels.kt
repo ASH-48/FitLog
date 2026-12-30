@@ -2,6 +2,7 @@ package com.example.fitlog.domain.parser
 
 import com.example.fitlog.domain.model.DayStatus
 import com.example.fitlog.domain.model.ExerciseUnit
+import com.example.fitlog.domain.model.TimeFormat
 import java.time.LocalDate
 
 /** Результат разбора текста заметки. */
@@ -29,9 +30,10 @@ data class ParsedEntry(
     val exerciseId: Long?,
     val exerciseName: String?,
     val exerciseUnit: ExerciseUnit? = null,
-    val done: Int?,
-    val planned: Int?,
-    val debtApplied: List<Int> = emptyList(),
+    val exerciseTimeFormat: TimeFormat = TimeFormat.MINUTES_SECONDS,
+    val done: Long?,
+    val planned: Long?,
+    val debtApplied: List<Long> = emptyList(),
     val usedDefaultExercise: Boolean = false
 )
 

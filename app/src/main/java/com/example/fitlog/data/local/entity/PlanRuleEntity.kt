@@ -13,5 +13,5 @@ data class PlanRuleEntity(
     val scope: String,
     val dayOfWeek: Int,
     val exerciseId: Long,
-    val reps: Int
+    val reps: Long
 )

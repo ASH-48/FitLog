@@ -13,9 +13,9 @@ class TodayListBuilderTest {
         id: Long,
         name: String,
         sortOrder: Int = id.toInt(),
-        done: Int = 0,
-        planned: Int? = null,
-        debt: Int = 0
+        done: Long = 0L,
+        planned: Long? = null,
+        debt: Long = 0L
     ) = TodayExerciseUi(
         exercise = Exercise(id = id, name = name, sortOrder = sortOrder),
         done = done,

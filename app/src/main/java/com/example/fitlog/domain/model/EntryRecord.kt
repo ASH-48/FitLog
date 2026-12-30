@@ -8,9 +8,10 @@ data class EntryRecord(
     val exerciseName: String?,
     val exerciseUnit: ExerciseUnit?,
     val rawLine: String,
-    val done: Int?,
-    val planned: Int?,
-    val debtApplied: List<Int>,
+    val done: Long?,
+    val planned: Long?,
+    val debtApplied: List<Long>,
     val note: String?,
-    val needsReview: Boolean
+    val needsReview: Boolean,
+    val exerciseTimeFormat: TimeFormat = TimeFormat.MINUTES_SECONDS
 )

@@ -13,7 +13,8 @@ interface EntryDao {
 
     @Query(
         """
-        SELECT entries.*, exercises.name AS exerciseName, exercises.unit AS exerciseUnit
+        SELECT entries.*, exercises.name AS exerciseName, exercises.unit AS exerciseUnit,
+               exercises.timeFormat AS exerciseTimeFormat
         FROM entries
         LEFT JOIN exercises ON exercises.id = entries.exerciseId
         ORDER BY entries.dayEpochDay ASC, entries.id ASC

@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.fitlog.domain.model.Exercise
 import com.example.fitlog.domain.model.ExerciseUnit
+import com.example.fitlog.domain.model.TimeFormat
 import com.example.fitlog.ui.common.DropdownField
 
 private data class ExerciseEditorTarget(val exercise: Exercise? = null)
@@ -87,8 +88,8 @@ fun ExercisesScreen(viewModel: PlansViewModel, onBack: () -> Unit) {
                 ?.let { state.aliasesByExercise[it.id] }
                 .orEmpty(),
             onDismiss = { editorTarget = null },
-            onSave = { name, aliases, unit ->
-                viewModel.saveExercise(target.exercise?.id, name, aliases, unit)
+            onSave = { name, aliases, unit, timeFormat ->
+                viewModel.saveExercise(target.exercise?.id, name, aliases, unit, timeFormat)
                 editorTarget = null
             },
             onArchivedChange = target.exercise?.let { exercise ->
@@ -128,7 +129,11 @@ private fun ExerciseManageRow(
                 }
             }
             Text(
-                text = "Единица: ${exercise.unit.title}",
+                text = if (exercise.unit == ExerciseUnit.TIME) {
+                    "Единица: ${exercise.unit.title} (${exercise.timeFormat.title})"
+                } else {
+                    "Единица: ${exercise.unit.title}"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -148,12 +153,15 @@ private fun ExerciseEditorDialog(
     exercise: Exercise?,
     aliases: List<String>,
     onDismiss: () -> Unit,
-    onSave: (name: String, aliases: String, unit: ExerciseUnit) -> Unit,
+    onSave: (name: String, aliases: String, unit: ExerciseUnit, timeFormat: TimeFormat) -> Unit,
     onArchivedChange: ((Boolean) -> Unit)? = null
 ) {
     var name by remember { mutableStateOf(exercise?.name.orEmpty()) }
     var aliasesText by remember { mutableStateOf(aliases.joinToString(", ")) }
     var unit by remember { mutableStateOf(exercise?.unit ?: ExerciseUnit.REPS) }
+    var timeFormat by remember {
+        mutableStateOf(exercise?.timeFormat ?: TimeFormat.MINUTES_SECONDS)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -180,6 +188,15 @@ private fun ExerciseEditorDialog(
                     options = ExerciseUnit.values().map { it to it.title },
                     onSelect = { unit = it }
                 )
+                if (unit == ExerciseUnit.TIME) {
+                    Text("Точность времени", style = MaterialTheme.typography.labelLarge)
+                    DropdownField(
+                        label = "Точность времени",
+                        selected = timeFormat,
+                        options = TimeFormat.values().map { it to it.title },
+                        onSelect = { timeFormat = it }
+                    )
+                }
                 if (exercise != null && onArchivedChange != null) {
                     TextButton(
                         onClick = {
@@ -200,7 +217,7 @@ private fun ExerciseEditorDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(name, aliasesText, unit) },
+                onClick = { onSave(name, aliasesText, unit, timeFormat) },
                 enabled = name.isNotBlank()
             ) {
                 Text(if (exercise == null) "Добавить" else "Сохранить")

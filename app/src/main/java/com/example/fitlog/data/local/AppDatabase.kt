@@ -34,7 +34,7 @@ import java.time.LocalDate
         PlanWeekDayEntity::class,
         NotificationPhraseEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -131,6 +131,63 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE exercises ADD COLUMN timeFormat TEXT NOT NULL " +
+                        "DEFAULT 'MINUTES_SECONDS'"
+                )
+
+                val conversions = mutableListOf<Pair<Long, String>>()
+                db.query(
+                    "SELECT id, unit FROM exercises WHERE unit IN ('SECONDS', 'MINUTES')"
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        conversions += cursor.getLong(0) to cursor.getString(1)
+                    }
+                }
+
+                conversions.forEach { (exerciseId, oldUnit) ->
+                    val multiplier = TimeMigration.multiplierFor(oldUnit) ?: return@forEach
+                    val timeFormat = TimeMigration.timeFormatFor(oldUnit)?.name
+                        ?: return@forEach
+
+                    db.execSQL(
+                        "UPDATE entries SET done = done * $multiplier WHERE exerciseId = $exerciseId"
+                    )
+                    db.execSQL(
+                        "UPDATE entries SET planned = planned * $multiplier WHERE exerciseId = $exerciseId"
+                    )
+                    db.execSQL(
+                        "UPDATE plan_rules SET reps = reps * $multiplier WHERE exerciseId = $exerciseId"
+                    )
+
+                    val debtUpdates = mutableListOf<Pair<Long, String>>()
+                    db.query(
+                        "SELECT id, debtApplied FROM entries " +
+                            "WHERE exerciseId = $exerciseId AND debtApplied != ''"
+                    ).use { cursor ->
+                        while (cursor.moveToNext()) {
+                            val entryId = cursor.getLong(0)
+                            val scaled = TimeMigration.scaleCsv(cursor.getString(1), multiplier)
+                            debtUpdates += entryId to scaled
+                        }
+                    }
+                    debtUpdates.forEach { (entryId, scaled) ->
+                        db.execSQL(
+                            "UPDATE entries SET debtApplied = ? WHERE id = ?",
+                            arrayOf<Any>(scaled, entryId)
+                        )
+                    }
+
+                    db.execSQL(
+                        "UPDATE exercises SET unit = 'TIME', timeFormat = '$timeFormat' " +
+                            "WHERE id = $exerciseId"
+                    )
+                }
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: build(context.applicationContext).also { instance = it }
@@ -143,7 +200,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_2_3,
                     MIGRATION_3_4,
                     MIGRATION_4_5,
-                    MIGRATION_5_6
+                    MIGRATION_5_6,
+                    MIGRATION_6_7
                 )
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {

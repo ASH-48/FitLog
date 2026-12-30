@@ -37,33 +37,33 @@ enum class PlanSource { NONE, ENTRY, SCHEDULE, TIKTOK }
  * минус погашение, записанное в выбранный день. Недобор самого выбранного
  * дня здесь не учитывается.
  */
-internal fun todayDisplayDebt(debtBeforeSelectedDate: Int, todayApplied: Int): Int =
-    maxOf(0, debtBeforeSelectedDate - todayApplied)
+internal fun todayDisplayDebt(debtBeforeSelectedDate: Long, todayApplied: Long): Long =
+    maxOf(0L, debtBeforeSelectedDate - todayApplied)
 
 /**
  * Долг на начало выбранного дня по итогам самого дня:
  * конец дня = начало + недобор дня − фактически погашено в этот день.
  */
 internal fun todayDebtBeforeDate(
-    debtAtEndOfSelectedDate: Int,
-    appliedOnSelectedDate: Int,
-    deficitOnSelectedDate: Int
-): Int = maxOf(0, debtAtEndOfSelectedDate + appliedOnSelectedDate - deficitOnSelectedDate)
+    debtAtEndOfSelectedDate: Long,
+    appliedOnSelectedDate: Long,
+    deficitOnSelectedDate: Long
+): Long = maxOf(0L, debtAtEndOfSelectedDate + appliedOnSelectedDate - deficitOnSelectedDate)
 
 /** Недобор выбранного дня по упражнению (только записи с планом). */
-internal fun dayDeficit(entries: List<EntryRecord>): Int =
+internal fun dayDeficit(entries: List<EntryRecord>): Long =
     entries.sumOf { entry ->
         val done = entry.done
         val planned = entry.planned
-        if (done != null && planned != null && done < planned) planned - done else 0
+        if (done != null && planned != null && done < planned) planned - done else 0L
     }
 
 data class TodayExerciseUi(
     val exercise: Exercise,
-    val done: Int,
-    val planned: Int?,
+    val done: Long,
+    val planned: Long?,
     val planSource: PlanSource,
-    val debt: Int,
+    val debt: Long,
     val tiktokMinutes: Long,
     val tiktokPenalty: Int,
     val tiktokHasAccess: Boolean,
@@ -71,7 +71,7 @@ data class TodayExerciseUi(
 ) {
     /** План на день выполнен и долг по упражнению закрыт. */
     val isCompleted: Boolean
-        get() = planned != null && done >= planned && debt <= 0
+        get() = planned != null && done >= planned && debt <= 0L
 }
 
 data class TodayUiState(
@@ -198,8 +198,8 @@ class TodayViewModel(
                     // Бейдж на «Сегодня» — долг на конец предыдущего дня: недобор
                     // самого выбранного дня не показывается, а фактическое погашение
                     // (включая авто-погашение перевыполнением) уменьшает долг.
-                    val debtAtEnd = debtResult.byExercise[exercise.id] ?: 0
-                    val appliedToday = debtResult.appliedByDay[epochDay]?.get(exercise.id) ?: 0
+                    val debtAtEnd = debtResult.byExercise[exercise.id] ?: 0L
+                    val appliedToday = debtResult.appliedByDay[epochDay]?.get(exercise.id) ?: 0L
                     val deficitToday = dayDeficit(dayEntries)
                     val debtBefore = todayDebtBeforeDate(
                         debtAtEndOfSelectedDate = debtAtEnd,
@@ -209,7 +209,7 @@ class TodayViewModel(
 
                     TodayExerciseUi(
                         exercise = exercise,
-                        done = dayEntries.sumOf { it.done ?: 0 },
+                        done = dayEntries.sumOf { it.done ?: 0L },
                         planned = planned,
                         planSource = when {
                             explicitPlan != null -> PlanSource.ENTRY
@@ -311,7 +311,7 @@ class TodayViewModel(
         }
     }
 
-    fun addReps(exerciseId: Long, delta: Int) {
+    fun addReps(exerciseId: Long, delta: Long) {
         val planned = uiState.value.exercises
             .firstOrNull { it.exercise.id == exerciseId }
             ?.planned
@@ -325,7 +325,7 @@ class TodayViewModel(
         }
     }
 
-    fun setValues(exerciseId: Long, done: Int, planned: Int?) {
+    fun setValues(exerciseId: Long, done: Long, planned: Long?) {
         resetStopwatch(selectedDate.value.toEpochDay(), exerciseId)
         viewModelScope.launch {
             repository.setEntryValues(
@@ -367,8 +367,12 @@ class TodayViewModel(
 
         if (current.isRunning) {
             val elapsed = current.elapsedMillis(now)
-            val delta = calculateDelta(elapsed, current.creditedMillis, unit)
-            val credited = current.creditedMillis + delta * unitMillis(unit)
+            val delta = if (unit == ExerciseUnit.TIME) {
+                (elapsed - current.creditedMillis).coerceAtLeast(0L)
+            } else {
+                0L
+            }
+            val credited = current.creditedMillis + delta
 
             _stopwatches.update {
                 it + (key to current.copy(
@@ -378,7 +382,7 @@ class TodayViewModel(
                 ))
             }
 
-            if (delta > 0) {
+            if (delta > 0L) {
                 val planned = uiState.value.exercises
                     .firstOrNull { it.exercise.id == exerciseId }
                     ?.planned
@@ -396,26 +400,6 @@ class TodayViewModel(
     /** Обнуляет циферблат; уже записанный в БД прогресс не трогается. */
     fun resetStopwatch(epochDay: Long, exerciseId: Long) {
         _stopwatches.update { it - StopwatchKey(epochDay, exerciseId) }
-    }
-
-    private fun calculateDelta(
-        elapsedMillis: Long,
-        creditedMillis: Long,
-        unit: ExerciseUnit
-    ): Int = when (unit) {
-        ExerciseUnit.SECONDS ->
-            ((elapsedMillis / 1_000) - (creditedMillis / 1_000)).toInt().coerceAtLeast(0)
-
-        ExerciseUnit.MINUTES ->
-            ((elapsedMillis / 60_000) - (creditedMillis / 60_000)).toInt().coerceAtLeast(0)
-
-        else -> 0
-    }
-
-    private fun unitMillis(unit: ExerciseUnit): Long = when (unit) {
-        ExerciseUnit.SECONDS -> 1_000L
-        ExerciseUnit.MINUTES -> 60_000L
-        else -> 0L
     }
 
     private fun buildState(data: TodayData, controls: TodayControls): TodayUiState {

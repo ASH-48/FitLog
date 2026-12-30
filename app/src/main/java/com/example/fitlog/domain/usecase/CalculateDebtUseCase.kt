@@ -10,9 +10,9 @@ data class DebtEntry(
     val id: Long,
     val dayEpochDay: Long,
     val exerciseId: Long?,
-    val done: Int?,
-    val planned: Int?,
-    val debtApplied: List<Int> = emptyList(),
+    val done: Long?,
+    val planned: Long?,
+    val debtApplied: List<Long> = emptyList(),
     val rawLine: String = ""
 )
 
@@ -33,21 +33,21 @@ data class DebtEvent(
     val dayEpochDay: Long,
     val entryId: Long,
     val kind: DebtEventKind,
-    val amount: Int,
-    val debtAfter: Int,
+    val amount: Long,
+    val debtAfter: Long,
     val rawLine: String,
     val closedDayEpochDays: List<Long> = emptyList()
 )
 
 data class DebtResult(
-    val byExercise: Map<Long, Int> = emptyMap(),
+    val byExercise: Map<Long, Long> = emptyMap(),
     /** Авто-статусы только для дней, где был невыполненный план. */
     val autoDayStatuses: Map<Long, DayStatus> = emptyMap(),
     val history: Map<Long, List<DebtEvent>> = emptyMap(),
     /** Фактически погашено за день: dayEpochDay -> exerciseId -> сумма. */
-    val appliedByDay: Map<Long, Map<Long, Int>> = emptyMap()
+    val appliedByDay: Map<Long, Map<Long, Long>> = emptyMap()
 ) {
-    val total: Int get() = byExercise.values.sum()
+    val total: Long get() = byExercise.values.sum()
 }
 
 /**
@@ -88,8 +88,8 @@ class CalculateDebtUseCase {
             .filter { entry ->
                 entry.exerciseId != null &&
                     !(
-                        (entry.done == null || entry.done <= 0) &&
-                            (entry.planned == null || entry.planned <= 0)
+                        (entry.done == null || entry.done <= 0L) &&
+                            (entry.planned == null || entry.planned <= 0L)
                         )
             }
             .sortedWith(compareBy({ it.dayEpochDay }, { it.id }))
@@ -109,8 +109,8 @@ class CalculateDebtUseCase {
 
         val statuses = mutableMapOf<Long, DayStatus>()
         val history = mutableMapOf<Long, MutableList<DebtEvent>>()
-        val appliedByDay = mutableMapOf<Long, MutableMap<Long, Int>>()
-        var currentWeekDebts: Map<Long, Int> = emptyMap()
+        val appliedByDay = mutableMapOf<Long, MutableMap<Long, Long>>()
+        var currentWeekDebts: Map<Long, Long> = emptyMap()
 
         groups.toSortedMap().forEach { (weekStart, weekEntries) ->
             val segment = runSegment(weekEntries)
@@ -121,7 +121,7 @@ class CalculateDebtUseCase {
             segment.appliedByDay.forEach { (day, applied) ->
                 val target = appliedByDay.getOrPut(day) { mutableMapOf() }
                 applied.forEach { (exerciseId, amount) ->
-                    target[exerciseId] = (target[exerciseId] ?: 0) + amount
+                    target[exerciseId] = (target[exerciseId] ?: 0L) + amount
                 }
             }
             if (weekStart == currentWeekStart) {
@@ -141,16 +141,16 @@ class CalculateDebtUseCase {
         val queues = mutableMapOf<Long, ArrayDeque<DeficitNode>>()
         val allDeficits = mutableMapOf<Long, MutableList<DeficitNode>>()
         val history = mutableMapOf<Long, MutableList<DebtEvent>>()
-        val appliedByDay = mutableMapOf<Long, MutableMap<Long, Int>>()
-        val runningDebt = mutableMapOf<Long, Int>()
+        val appliedByDay = mutableMapOf<Long, MutableMap<Long, Long>>()
+        val runningDebt = mutableMapOf<Long, Long>()
 
         fun repay(
             entry: DebtEntry,
             exerciseId: Long,
             queue: ArrayDeque<DeficitNode>,
-            currentDebt: Int,
-            excess: Int
-        ): Int {
+            currentDebt: Long,
+            excess: Long
+        ): Long {
             // Явные скобки из блокнота ограничивают погашение,
             // обычный ввод в приложении (скобок нет) гасит долг автоматически.
             val requested = if (entry.debtApplied.isNotEmpty()) {
@@ -162,7 +162,7 @@ class CalculateDebtUseCase {
             val appliedTotal = toApply
             val closedDays = mutableListOf<Long>()
 
-            while (toApply > 0 && queue.isNotEmpty()) {
+            while (toApply > 0L && queue.isNotEmpty()) {
                 val oldest = queue.first()
                 val applied = minOf(toApply, oldest.outstanding)
                 oldest.repaid += applied
@@ -173,10 +173,10 @@ class CalculateDebtUseCase {
                 }
             }
 
-            if (appliedTotal <= 0) return currentDebt
+            if (appliedTotal <= 0L) return currentDebt
             val debtAfter = currentDebt - appliedTotal
             val dayApplied = appliedByDay.getOrPut(entry.dayEpochDay) { mutableMapOf() }
-            dayApplied[exerciseId] = (dayApplied[exerciseId] ?: 0) + appliedTotal
+            dayApplied[exerciseId] = (dayApplied[exerciseId] ?: 0L) + appliedTotal
             history.getOrPut(exerciseId) { mutableListOf() } += DebtEvent(
                 dayEpochDay = entry.dayEpochDay,
                 entryId = entry.id,
@@ -194,9 +194,9 @@ class CalculateDebtUseCase {
             val done = entry.done
             val planned = entry.planned
             val queue = queues.getOrPut(exerciseId) { ArrayDeque() }
-            var debt = runningDebt.getOrDefault(exerciseId, 0)
+            var debt = runningDebt.getOrDefault(exerciseId, 0L)
 
-            if (planned != null && planned > 0) {
+            if (planned != null && planned > 0L) {
                 // Без явного «сделано» запись с планом долг не меняет.
                 if (done != null) {
                     when {
@@ -230,7 +230,7 @@ class CalculateDebtUseCase {
                         }
                     }
                 }
-            } else if (done != null && done > 0) {
+            } else if (done != null && done > 0L) {
                 // День без плана: вся выполненная работа — свободный излишек.
                 debt = repay(
                     entry = entry,
@@ -271,10 +271,10 @@ class CalculateDebtUseCase {
     private class DeficitNode(
         val entryId: Long,
         val dayEpochDay: Long,
-        val amount: Int,
-        var repaid: Int = 0
+        val amount: Long,
+        var repaid: Long = 0L
     ) {
-        val outstanding: Int get() = amount - repaid
+        val outstanding: Long get() = amount - repaid
         val isClosed: Boolean get() = repaid >= amount
     }
 }

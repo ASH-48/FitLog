@@ -15,9 +15,9 @@ class CalculateDebtUseCaseTest {
         id: Long,
         day: Long,
         exerciseId: Long = 1,
-        done: Int?,
-        planned: Int?,
-        applied: List<Int> = emptyList(),
+        done: Long?,
+        planned: Long?,
+        applied: List<Long> = emptyList(),
         rawLine: String = ""
     ) = DebtEntry(
         id = id,
@@ -32,8 +32,8 @@ class CalculateDebtUseCaseTest {
     @Test
     fun `under performance increases debt`() {
         val result = useCase(listOf(entry(1, 1, done = 45, planned = 60)))
-        assertEquals(15, result.byExercise[1])
-        assertEquals(15, result.total)
+        assertEquals(15L, result.byExercise[1])
+        assertEquals(15L, result.total)
     }
 
     @Test
@@ -44,7 +44,7 @@ class CalculateDebtUseCaseTest {
                 entry(2, 2, done = 100, planned = 40) // excess 60 -> applied 15
             )
         )
-        assertEquals(0, result.byExercise[1])
+        assertEquals(0L, result.byExercise[1])
     }
 
     @Test
@@ -55,7 +55,7 @@ class CalculateDebtUseCaseTest {
                 entry(2, 2, done = 100, planned = 40) // excess 60 -> applied 15
             )
         )
-        assertEquals(15, result.appliedByDay[2]?.get(1))
+        assertEquals(15L, result.appliedByDay[2]?.get(1))
     }
 
     @Test
@@ -66,7 +66,7 @@ class CalculateDebtUseCaseTest {
                 entry(2, 2, done = 100, planned = 40, applied = listOf(10))
             )
         )
-        assertEquals(10, result.appliedByDay[2]?.get(1))
+        assertEquals(10L, result.appliedByDay[2]?.get(1))
     }
 
     @Test
@@ -79,9 +79,9 @@ class CalculateDebtUseCaseTest {
                 entry(4, 2, exerciseId = 2, done = 0, planned = 10)
             )
         )
-        assertEquals(10, result.appliedByDay[2]?.get(1))
-        assertEquals(0, result.byExercise[1])
-        assertEquals(30, result.byExercise[2]) // 20 + 10
+        assertEquals(10L, result.appliedByDay[2]?.get(1))
+        assertEquals(0L, result.byExercise[1])
+        assertEquals(30L, result.byExercise[2]) // 20 + 10
     }
 
     @Test
@@ -92,7 +92,7 @@ class CalculateDebtUseCaseTest {
                 entry(2, 2, done = 100, planned = 40, applied = listOf(10)) // excess 60, скобки 10
             )
         )
-        assertEquals(90, result.byExercise[1])
+        assertEquals(90L, result.byExercise[1])
     }
 
     @Test
@@ -106,7 +106,7 @@ class CalculateDebtUseCaseTest {
         )
         assertEquals(DayStatus.CLOSED, result.autoDayStatuses[1])
         assertEquals(DayStatus.CLOSED, result.autoDayStatuses[2])
-        assertEquals(0, result.byExercise[1])
+        assertEquals(0L, result.byExercise[1])
     }
 
     @Test
@@ -117,7 +117,7 @@ class CalculateDebtUseCaseTest {
                 entry(2, 2, done = 80, planned = 40, applied = listOf(30))
             )
         )
-        assertEquals(0, result.byExercise[1])
+        assertEquals(0L, result.byExercise[1])
     }
 
     @Test
@@ -128,7 +128,7 @@ class CalculateDebtUseCaseTest {
                 entry(2, 2, done = 50, planned = 40, applied = listOf(30)) // excess 10
             )
         )
-        assertEquals(90, result.byExercise[1])
+        assertEquals(90L, result.byExercise[1])
     }
 
     @Test
@@ -139,8 +139,8 @@ class CalculateDebtUseCaseTest {
                 entry(2, 2, done = 100, planned = 40, applied = listOf(30))
             )
         )
-        assertEquals(0, result.byExercise[1])
-        assertTrue(result.byExercise.values.all { it >= 0 })
+        assertEquals(0L, result.byExercise[1])
+        assertTrue(result.byExercise.values.all { it >= 0L })
     }
 
     @Test
@@ -151,7 +151,7 @@ class CalculateDebtUseCaseTest {
                 entry(2, 2, done = 80, planned = 40, applied = listOf(20, 20))
             )
         )
-        assertEquals(60, result.byExercise[1])
+        assertEquals(60L, result.byExercise[1])
     }
 
     @Test
@@ -162,8 +162,8 @@ class CalculateDebtUseCaseTest {
                 entry(2, 2, done = 50, planned = null) // свободный excess 50 -> applied 20
             )
         )
-        assertEquals(0, result.byExercise[1])
-        assertEquals(20, result.appliedByDay[2]?.get(1))
+        assertEquals(0L, result.byExercise[1])
+        assertEquals(20L, result.appliedByDay[2]?.get(1))
         assertEquals(DayStatus.CLOSED, result.autoDayStatuses[1])
     }
 
@@ -175,8 +175,8 @@ class CalculateDebtUseCaseTest {
                 entry(2, 2, done = 10, planned = 0)
             )
         )
-        assertEquals(20, result.byExercise[1])
-        assertEquals(10, result.appliedByDay[2]?.get(1))
+        assertEquals(20L, result.byExercise[1])
+        assertEquals(10L, result.appliedByDay[2]?.get(1))
         assertEquals(DayStatus.OPEN, result.autoDayStatuses[1])
     }
 
@@ -188,8 +188,8 @@ class CalculateDebtUseCaseTest {
                 entry(2, 2, done = 12, planned = null)
             )
         )
-        assertEquals(18, result.byExercise[1])
-        assertEquals(12, result.appliedByDay[2]?.get(1))
+        assertEquals(18L, result.byExercise[1])
+        assertEquals(12L, result.appliedByDay[2]?.get(1))
         assertEquals(DayStatus.OPEN, result.autoDayStatuses[1])
     }
 
@@ -206,8 +206,8 @@ class CalculateDebtUseCaseTest {
             listOf(deficit, entry(2, 2, done = 30, planned = null))
         )
         assertEquals(DayStatus.CLOSED, full.autoDayStatuses[1])
-        assertEquals(0, full.byExercise[1] ?: 0)
-        assertEquals(30, full.appliedByDay[2]?.get(1))
+        assertEquals(0L, full.byExercise[1] ?: 0)
+        assertEquals(30L, full.appliedByDay[2]?.get(1))
     }
 
     @Test
@@ -218,8 +218,8 @@ class CalculateDebtUseCaseTest {
                 entry(2, 2, done = 100, planned = null, applied = listOf(10))
             )
         )
-        assertEquals(90, result.byExercise[1])
-        assertEquals(10, result.appliedByDay[2]?.get(1))
+        assertEquals(90L, result.byExercise[1])
+        assertEquals(10L, result.appliedByDay[2]?.get(1))
         assertEquals(DayStatus.OPEN, result.autoDayStatuses[1])
     }
 
@@ -232,8 +232,8 @@ class CalculateDebtUseCaseTest {
                 entry(3, 3, done = 0, planned = 20) // новый долг 20
             )
         )
-        assertEquals(20, result.byExercise[1])
-        assertEquals(10, result.appliedByDay[2]?.get(1))
+        assertEquals(20L, result.byExercise[1])
+        assertEquals(10L, result.appliedByDay[2]?.get(1))
         assertEquals(DayStatus.CLOSED, result.autoDayStatuses[1])
         assertEquals(DayStatus.OPEN, result.autoDayStatuses[3])
     }
@@ -246,7 +246,7 @@ class CalculateDebtUseCaseTest {
                 entry(2, 2, done = null, planned = 50)
             )
         )
-        assertEquals(20, result.byExercise[1])
+        assertEquals(20L, result.byExercise[1])
     }
 
     @Test
@@ -258,9 +258,9 @@ class CalculateDebtUseCaseTest {
                 entry(3, 2, exerciseId = 1, done = 5, planned = 20)
             )
         )
-        assertEquals(25, result.byExercise[1])
-        assertEquals(20, result.byExercise[2])
-        assertEquals(45, result.total)
+        assertEquals(25L, result.byExercise[1])
+        assertEquals(20L, result.byExercise[2])
+        assertEquals(45L, result.total)
     }
 
     @Test
@@ -273,7 +273,7 @@ class CalculateDebtUseCaseTest {
 
         // Хронологически: 15 -> 65 -> applied = min(30, 60, 65) = 30 => 35.
         val result = useCase(entries)
-        assertEquals(35, result.byExercise[1])
+        assertEquals(35L, result.byExercise[1])
     }
 
     @Test
@@ -286,7 +286,7 @@ class CalculateDebtUseCaseTest {
                 entry(4, 4, done = 110, planned = 40, applied = listOf(55)) // 0
             )
         )
-        assertEquals(0, result.byExercise[1])
+        assertEquals(0L, result.byExercise[1])
     }
 
     @Test
@@ -297,7 +297,7 @@ class CalculateDebtUseCaseTest {
                 entry(2, 2, done = 40, planned = 40)
             )
         )
-        assertEquals(10, result.byExercise[1])
+        assertEquals(10L, result.byExercise[1])
     }
 
     // ------------------------------------------------------- FIFO-статусы
@@ -357,7 +357,7 @@ class CalculateDebtUseCaseTest {
 
         assertEquals(DayStatus.CLOSED, result.autoDayStatuses[1])
         assertEquals(DayStatus.OPEN, result.autoDayStatuses[2])
-        assertEquals(10, result.byExercise[1])
+        assertEquals(10L, result.byExercise[1])
     }
 
     @Test
@@ -385,9 +385,9 @@ class CalculateDebtUseCaseTest {
         val events = result.history[1].orEmpty()
         assertEquals(2, events.size)
         assertEquals(DebtEventKind.DEFICIT, events[0].kind)
-        assertEquals(30, events[0].amount)
+        assertEquals(30L, events[0].amount)
         assertEquals(DebtEventKind.REPAYMENT, events[1].kind)
-        assertEquals(30, events[1].amount)
+        assertEquals(30L, events[1].amount)
         assertEquals(listOf(1L), events[1].closedDayEpochDays)
     }
 
@@ -404,7 +404,7 @@ class CalculateDebtUseCaseTest {
         )
 
         val weekly = useCase(entries, DebtMode.WEEKLY, until = monday2.plusDays(1))
-        assertEquals(0, weekly.byExercise[1])
+        assertEquals(0L, weekly.byExercise[1])
         assertEquals(DayStatus.OPEN, weekly.autoDayStatuses[monday1.toEpochDay()])
         assertEquals(DayStatus.CLOSED, weekly.autoDayStatuses[monday2.toEpochDay()])
 
@@ -419,11 +419,11 @@ class CalculateDebtUseCaseTest {
         val entries = listOf(entry(1, monday1.toEpochDay(), done = 0, planned = 50))
 
         val weekly = useCase(entries, DebtMode.WEEKLY, until = monday2)
-        assertEquals(0, weekly.byExercise[1] ?: 0)
+        assertEquals(0L, weekly.byExercise[1] ?: 0)
         assertEquals(DayStatus.OPEN, weekly.autoDayStatuses[monday1.toEpochDay()])
 
         val allTime = useCase(entries)
-        assertEquals(50, allTime.byExercise[1])
+        assertEquals(50L, allTime.byExercise[1])
     }
 
     @Test
@@ -435,10 +435,10 @@ class CalculateDebtUseCaseTest {
         )
 
         val untilTuesday = useCase(entries, DebtMode.WEEKLY, until = monday.plusDays(1))
-        assertEquals(20, untilTuesday.byExercise[1])
+        assertEquals(20L, untilTuesday.byExercise[1])
 
         val untilWednesday = useCase(entries, DebtMode.WEEKLY, until = monday.plusDays(2))
-        assertEquals(0, untilWednesday.byExercise[1])
+        assertEquals(0L, untilWednesday.byExercise[1])
     }
 
     @Test
@@ -451,7 +451,7 @@ class CalculateDebtUseCaseTest {
         )
 
         val weekly = useCase(entries, DebtMode.WEEKLY, until = monday)
-        assertEquals(0, weekly.byExercise[1])
+        assertEquals(0L, weekly.byExercise[1])
         assertEquals(DayStatus.OPEN, weekly.autoDayStatuses[sunday.toEpochDay()])
     }
 
@@ -478,8 +478,8 @@ class CalculateDebtUseCaseTest {
             DebtMode.WEEKLY,
             until = tuesday
         )
-        assertEquals(10, partial.byExercise[1])
-        assertEquals(20, partial.appliedByDay[tuesday.toEpochDay()]?.get(1))
+        assertEquals(10L, partial.byExercise[1])
+        assertEquals(20L, partial.appliedByDay[tuesday.toEpochDay()]?.get(1))
         assertEquals(DayStatus.OPEN, partial.autoDayStatuses[monday.toEpochDay()])
 
         val full = useCase(
@@ -487,8 +487,8 @@ class CalculateDebtUseCaseTest {
             DebtMode.WEEKLY,
             until = tuesday
         )
-        assertEquals(0, full.byExercise[1] ?: 0)
-        assertEquals(30, full.appliedByDay[tuesday.toEpochDay()]?.get(1))
+        assertEquals(0L, full.byExercise[1] ?: 0)
+        assertEquals(30L, full.appliedByDay[tuesday.toEpochDay()]?.get(1))
         assertEquals(DayStatus.CLOSED, full.autoDayStatuses[monday.toEpochDay()])
     }
 
@@ -505,8 +505,24 @@ class CalculateDebtUseCaseTest {
             until = monday
         )
 
-        assertEquals(0, weekly.byExercise[1] ?: 0)
+        assertEquals(0L, weekly.byExercise[1] ?: 0)
         assertEquals(null, weekly.appliedByDay[monday.toEpochDay()]?.get(1))
         assertEquals(DayStatus.OPEN, weekly.autoDayStatuses[sunday.toEpochDay()])
+    }
+
+    @Test
+    fun `debt larger than Int max keeps exact millis`() {
+        val big = 3_000_000_000L
+        val result = useCase(
+            listOf(
+                entry(1, 1, done = 0, planned = big),
+                entry(2, 2, done = 500_000_000L, planned = null)
+            )
+        )
+
+        assertEquals(big - 500_000_000L, result.byExercise[1])
+        assertEquals(big - 500_000_000L, result.total)
+        assertEquals(500_000_000L, result.appliedByDay[2]?.get(1))
+        assertEquals(DayStatus.OPEN, result.autoDayStatuses[1])
     }
 }

@@ -4,6 +4,7 @@ import com.example.fitlog.domain.model.DayStatus
 import com.example.fitlog.domain.model.Exercise
 import com.example.fitlog.domain.model.ExerciseCatalog
 import com.example.fitlog.domain.model.ExerciseUnit
+import com.example.fitlog.domain.model.TimeFormat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -29,8 +30,8 @@ class NoteParserTest {
         val day = result.days.single()
         assertEquals(LocalDate.of(2025, 12, 26), day.date)
         val entry = day.entries.single()
-        assertEquals(60, entry.done)
-        assertEquals(60, entry.planned)
+        assertEquals(60L, entry.done)
+        assertEquals(60L, entry.planned)
         assertEquals(1L, entry.exerciseId)
         assertTrue(result.unrecognizedLines.isEmpty())
     }
@@ -61,7 +62,7 @@ class NoteParserTest {
             """.trimIndent()
         ).days.single().entries.single()
 
-        assertEquals(20, entry.done)
+        assertEquals(20L, entry.done)
         assertNull(entry.planned)
     }
 
@@ -74,8 +75,8 @@ class NoteParserTest {
             """.trimIndent()
         ).days.single().entries.single()
 
-        assertEquals(0, entry.done)
-        assertEquals(60, entry.planned)
+        assertEquals(0L, entry.done)
+        assertEquals(60L, entry.planned)
     }
 
     @Test
@@ -87,9 +88,9 @@ class NoteParserTest {
             """.trimIndent()
         ).days.single().entries.single()
 
-        assertEquals(80, entry.done)
-        assertEquals(40, entry.planned)
-        assertEquals(listOf(20, 20), entry.debtApplied)
+        assertEquals(80L, entry.done)
+        assertEquals(40L, entry.planned)
+        assertEquals(listOf(20L, 20L), entry.debtApplied)
     }
 
     @Test
@@ -164,9 +165,9 @@ class NoteParserTest {
         assertEquals(DayStatus.CLOSED, result.days[0].status)
         assertEquals(DayStatus.OPEN, result.days[1].status)
         // Маркер не меняет математику записи.
-        assertEquals(90, result.days[1].entries.single().done)
-        assertEquals(20, result.days[1].entries.single().planned)
-        assertEquals(listOf(10, 10), result.days[1].entries.single().debtApplied)
+        assertEquals(90L, result.days[1].entries.single().done)
+        assertEquals(20L, result.days[1].entries.single().planned)
+        assertEquals(listOf(10L, 10L), result.days[1].entries.single().debtApplied)
     }
 
     @Test
@@ -313,10 +314,10 @@ class NoteParserTest {
         )
 
         val entries = result.days.single().entries
-        assertEquals(25, entries[0].done)
-        assertEquals(40, entries[1].done)
-        assertEquals(50, entries[1].planned)
-        assertEquals(listOf(5), entries[1].debtApplied)
+        assertEquals(25L, entries[0].done)
+        assertEquals(40L, entries[1].done)
+        assertEquals(50L, entries[1].planned)
+        assertEquals(listOf(5L), entries[1].debtApplied)
     }
 
     @Test
@@ -332,7 +333,29 @@ class NoteParserTest {
             .days.single().entries.single()
 
         assertEquals(8L, entry.exerciseId)
-        assertEquals(30, entry.done)
+        assertEquals(30_000L, entry.done)
+    }
+
+    @Test
+    fun `time entry parses minutes seconds and millis`() {
+        val entries = NoteParser(catalog).parse("26.12\n01:30.250 Планка")
+            .days.single().entries
+        val entry = entries.single()
+
+        assertEquals(8L, entry.exerciseId)
+        assertEquals(90_250L, entry.done)
+        assertNull(entry.planned)
+        assertEquals(TimeFormat.WITH_MILLIS, entry.exerciseTimeFormat)
+    }
+
+    @Test
+    fun `time entry with plan and debt brackets`() {
+        val entry = NoteParser(catalog).parse("26.12\n01:30/02:00(00:10) Планка")
+            .days.single().entries.single()
+
+        assertEquals(90_000L, entry.done)
+        assertEquals(120_000L, entry.planned)
+        assertEquals(listOf(10_000L), entry.debtApplied)
     }
 
     @Test
@@ -356,11 +379,11 @@ class NoteParserTest {
         val firstDay = result.days.first { it.date == LocalDate.of(2025, 12, 26) }
         val firstEntry = firstDay.entries.single()
         assertEquals(1L, firstEntry.exerciseId)
-        assertEquals(60, firstEntry.done)
-        assertEquals(60, firstEntry.planned)
+        assertEquals(60L, firstEntry.done)
+        assertEquals(60L, firstEntry.planned)
 
         val newYear = result.days.first { it.date == LocalDate.of(2026, 1, 1) }
-        assertTrue(newYear.entries.any { it.done == 0 && it.planned == 60 })
+        assertTrue(newYear.entries.any { it.done == 0L && it.planned == 60L })
 
         val camp = result.days.filter {
             it.date.year == 2026 && it.date.monthValue == 6 && it.date.dayOfMonth in 10..15
@@ -380,7 +403,13 @@ class NoteParserTest {
             Exercise(5, "Отжимания", defaultFrom, false, 5),
             Exercise(6, "Брусья", sortOrder = 6),
             Exercise(7, "Бег", sortOrder = 7, unit = ExerciseUnit.KILOMETERS),
-            Exercise(8, "Планка", sortOrder = 8, unit = ExerciseUnit.SECONDS)
+            Exercise(
+                8,
+                "Планка",
+                sortOrder = 8,
+                unit = ExerciseUnit.TIME,
+                timeFormat = TimeFormat.WITH_MILLIS
+            )
         )
         val aliases = listOf(
             "биц" to 1L, "б" to 1L, "гт" to 1L, "г" to 1L,

@@ -1,53 +1,56 @@
 package com.example.fitlog.ui.common
 
 import com.example.fitlog.domain.model.ExerciseUnit
-import kotlin.math.abs
-import kotlin.math.roundToInt
+import com.example.fitlog.domain.model.TimeFormat
+import com.example.fitlog.domain.model.TimeFormatUtils
+import kotlin.math.roundToLong
 
-/** Число без единицы: секунды -> "1 мин 30 сек", км -> "2.5". */
-fun formatUnitValue(value: Int, unit: ExerciseUnit): String = when (unit) {
-    ExerciseUnit.REPS, ExerciseUnit.MINUTES, ExerciseUnit.METERS -> value.toString()
-    ExerciseUnit.SECONDS -> formatSeconds(value)
+/** Число без единицы: время -> MM:SS / MM:SS.mmm, км -> "2.5", остальное как есть. */
+fun formatUnitValue(
+    value: Long,
+    unit: ExerciseUnit,
+    timeFormat: TimeFormat = TimeFormat.MINUTES_SECONDS
+): String = when (unit) {
+    ExerciseUnit.REPS, ExerciseUnit.METERS -> value.toString()
+    ExerciseUnit.TIME -> TimeFormatUtils.formatTime(value, timeFormat)
     ExerciseUnit.KILOMETERS -> formatKilometers(value)
 }
 
-fun formatSeconds(value: Int): String {
-    val sign = if (value < 0) "−" else ""
-    val absValue = abs(value)
-    if (absValue < 60) return "$sign$absValue сек"
-    val minutes = absValue / 60
-    val seconds = absValue % 60
-    return if (seconds == 0) {
-        "$sign$minutes мин"
-    } else {
-        "$sign$minutes мин $seconds сек"
-    }
-}
-
 /** Десятые доли км -> "3" или "2.5". */
-fun formatKilometers(tenths: Int): String =
-    if (tenths % 10 == 0) {
-        (tenths / 10).toString()
+fun formatKilometers(tenths: Long): String =
+    if (tenths % 10L == 0L) {
+        (tenths / 10L).toString()
     } else {
         (tenths / 10.0).toString()
     }
 
-fun formatValueWithUnit(value: Int, unit: ExerciseUnit): String = when (unit) {
+fun formatValueWithUnit(
+    value: Long,
+    unit: ExerciseUnit,
+    timeFormat: TimeFormat = TimeFormat.MINUTES_SECONDS
+): String = when (unit) {
     ExerciseUnit.KILOMETERS -> "${formatKilometers(value)} км"
-    ExerciseUnit.SECONDS -> formatSeconds(value)
+    ExerciseUnit.TIME -> TimeFormatUtils.formatTime(value, timeFormat)
     else -> "$value ${unit.shortLabel}"
 }
 
-/** "45 / 60 раз", "1 мин 30 сек / 2 мин", "2.5 / 5 км". */
-fun formatPair(done: Int, planned: Int?, unit: ExerciseUnit): String = buildString {
+/** "45 / 60 раз", "01:30 / 02:00", "2.5 / 5 км". */
+fun formatPair(
+    done: Long,
+    planned: Long?,
+    unit: ExerciseUnit,
+    timeFormat: TimeFormat = TimeFormat.MINUTES_SECONDS
+): String = buildString {
     if (planned == null) {
-        append(formatValueWithUnit(done, unit))
-    } else if (unit == ExerciseUnit.SECONDS) {
-        append(formatSeconds(done)).append(" / ").append(formatSeconds(planned))
-    } else {
-        append(formatUnitValue(done, unit))
+        append(formatValueWithUnit(done, unit, timeFormat))
+    } else if (unit == ExerciseUnit.TIME) {
+        append(formatUnitValue(done, unit, timeFormat))
             .append(" / ")
-            .append(formatUnitValue(planned, unit))
+            .append(formatUnitValue(planned, unit, timeFormat))
+    } else {
+        append(formatUnitValue(done, unit, timeFormat))
+            .append(" / ")
+            .append(formatUnitValue(planned, unit, timeFormat))
             .append(' ')
             .append(unit.shortLabel)
     }
@@ -55,30 +58,36 @@ fun formatPair(done: Int, planned: Int?, unit: ExerciseUnit): String = buildStri
 
 /** "45 / 60 раз" + скобки: "80 / 40 раз (20) (20)". */
 fun formatEntryValues(
-    done: Int?,
-    planned: Int?,
-    debtApplied: List<Int>,
-    unit: ExerciseUnit
+    done: Long?,
+    planned: Long?,
+    debtApplied: List<Long>,
+    unit: ExerciseUnit,
+    timeFormat: TimeFormat = TimeFormat.MINUTES_SECONDS
 ): String = buildString {
-    append(formatPair(done ?: 0, planned, unit))
+    append(formatPair(done ?: 0L, planned, unit, timeFormat))
     if (debtApplied.isNotEmpty()) {
         append(" (")
-            .append(debtApplied.joinToString(") (") { formatUnitValue(it, unit) })
+            .append(debtApplied.joinToString(") (") {
+                formatUnitValue(it, unit, timeFormat)
+            })
             .append(")")
     }
 }
 
 /** Ввод в единице упражнения -> целое значение в БД (км: 2.5 -> 25). */
-fun parseUnitValue(text: String, unit: ExerciseUnit): Int? = when (unit) {
+fun parseUnitValue(text: String, unit: ExerciseUnit): Long? = when (unit) {
     ExerciseUnit.KILOMETERS ->
-        text.trim().replace(',', '.').toDoubleOrNull()?.times(10)?.roundToInt()
+        text.trim().replace(',', '.').toDoubleOrNull()?.times(10)?.roundToLong()
 
-    else -> text.trim().toIntOrNull()
+    ExerciseUnit.TIME -> TimeFormatUtils.parseTimeTokenToMillis(text)
+
+    else -> text.trim().toLongOrNull()
 }
 
 /** Значение из БД для предзаполнения поля ввода. */
-fun formatUnitInput(value: Int, unit: ExerciseUnit): String = when (unit) {
+fun formatUnitInput(value: Long, unit: ExerciseUnit): String = when (unit) {
     ExerciseUnit.KILOMETERS -> formatKilometers(value)
+    ExerciseUnit.TIME -> TimeFormatUtils.formatTime(value, TimeFormat.MINUTES_SECONDS)
     else -> value.toString()
 }
 

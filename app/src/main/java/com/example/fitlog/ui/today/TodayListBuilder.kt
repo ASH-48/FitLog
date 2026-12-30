@@ -23,7 +23,7 @@ object TodayListBuilder {
         val filtered = exercises.filter { item ->
             filter == TodayFilterMode.ALL ||
                 item.exercise.id in extraIds ||
-                (item.planned ?: 0) > 0 ||
+                (item.planned ?: 0L) > 0L ||
                 item.debt > 0 ||
                 item.done > 0
         }

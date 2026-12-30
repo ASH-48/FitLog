@@ -5,7 +5,7 @@ import java.time.LocalDate
 
 data class PlannedExercise(
     val exerciseId: Long,
-    val reps: Int
+    val reps: Long
 )
 
 /** Значения поля scope в plan_rules. */

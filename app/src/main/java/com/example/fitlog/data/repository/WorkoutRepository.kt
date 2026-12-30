@@ -14,6 +14,7 @@ import com.example.fitlog.domain.model.EntryRules
 import com.example.fitlog.domain.model.Exercise
 import com.example.fitlog.domain.model.ExerciseCatalog
 import com.example.fitlog.domain.model.ExerciseUnit
+import com.example.fitlog.domain.model.TimeFormat
 import com.example.fitlog.domain.parser.ParseResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -46,7 +47,8 @@ class WorkoutRepository(private val database: AppDatabase) {
         id: Long?,
         name: String,
         aliasesText: String,
-        unit: ExerciseUnit
+        unit: ExerciseUnit,
+        timeFormat: TimeFormat = TimeFormat.MINUTES_SECONDS
     ) {
         val trimmedName = name.trim()
         if (trimmedName.isEmpty()) return
@@ -64,11 +66,12 @@ class WorkoutRepository(private val database: AppDatabase) {
                     id = (dao.maxId() ?: 0L) + 1,
                     name = trimmedName,
                     sortOrder = (dao.maxSortOrder() ?: -1) + 1,
-                    unit = unit
+                    unit = unit,
+                    timeFormat = timeFormat
                 )
             } else {
                 val existing = dao.getById(id) ?: return@withTransaction
-                existing.copy(name = trimmedName, unit = unit)
+                existing.copy(name = trimmedName, unit = unit, timeFormat = timeFormat)
             }
 
             dao.insertExercise(entity)
@@ -108,9 +111,9 @@ class WorkoutRepository(private val database: AppDatabase) {
         epochDay: Long,
         exerciseId: Long?,
         rawLine: String,
-        done: Int?,
-        planned: Int?,
-        debtApplied: List<Int> = emptyList(),
+        done: Long?,
+        planned: Long?,
+        debtApplied: List<Long> = emptyList(),
         note: String? = null
     ) {
         database.withTransaction {
@@ -133,9 +136,9 @@ class WorkoutRepository(private val database: AppDatabase) {
         entryId: Long,
         exerciseId: Long?,
         rawLine: String,
-        done: Int?,
-        planned: Int?,
-        debtApplied: List<Int>,
+        done: Long?,
+        planned: Long?,
+        debtApplied: List<Long>,
         note: String?
     ) {
         database.withTransaction {
@@ -174,15 +177,15 @@ class WorkoutRepository(private val database: AppDatabase) {
     suspend fun addReps(
         epochDay: Long,
         exerciseId: Long,
-        delta: Int,
-        plannedIfMissing: Int? = null
+        delta: Long,
+        plannedIfMissing: Long? = null
     ) {
         database.withTransaction {
             database.dayDao().insertIfMissing(DayEntity(epochDay = epochDay))
             val latest = database.entryDao().getLatestFor(epochDay, exerciseId)
             if (latest == null) {
-                if (delta <= 0) return@withTransaction
-                val planned = plannedIfMissing?.takeIf { it > 0 }
+                if (delta <= 0L) return@withTransaction
+                val planned = plannedIfMissing?.takeIf { it > 0L }
                 database.entryDao().insert(
                     EntryEntity(
                         dayEpochDay = epochDay,
@@ -193,8 +196,8 @@ class WorkoutRepository(private val database: AppDatabase) {
                     )
                 )
             } else {
-                val newDone = ((latest.done ?: 0) + delta).coerceAtLeast(0)
-                val planned = latest.planned ?: plannedIfMissing?.takeIf { it > 0 }
+                val newDone = ((latest.done ?: 0L) + delta).coerceAtLeast(0L)
+                val planned = latest.planned ?: plannedIfMissing?.takeIf { it > 0L }
                 if (EntryRules.isEmptyZero(newDone, planned)) {
                     // Ноль без плана не несёт смысла: убираем запись из «Ленты».
                     database.entryDao().deleteById(latest.id)
@@ -212,7 +215,7 @@ class WorkoutRepository(private val database: AppDatabase) {
     }
 
     /** Точный ввод с экрана «Сегодня»: «Сделано» и опциональный «План». */
-    suspend fun setEntryValues(epochDay: Long, exerciseId: Long, done: Int, planned: Int?) {
+    suspend fun setEntryValues(epochDay: Long, exerciseId: Long, done: Long, planned: Long?) {
         database.withTransaction {
             database.dayDao().insertIfMissing(DayEntity(epochDay = epochDay))
             val latest = database.entryDao().getLatestFor(epochDay, exerciseId)
@@ -313,8 +316,8 @@ class WorkoutRepository(private val database: AppDatabase) {
         return parts.joinToString("; ").ifBlank { null }
     }
 
-    private fun buildRawLine(done: Int?, planned: Int?, debtApplied: List<Int>): String = buildString {
-        append(done ?: 0)
+    private fun buildRawLine(done: Long?, planned: Long?, debtApplied: List<Long>): String = buildString {
+        append(done ?: 0L)
         if (planned != null) append('/').append(planned)
         debtApplied.forEach { append(" (").append(it).append(')') }
     }

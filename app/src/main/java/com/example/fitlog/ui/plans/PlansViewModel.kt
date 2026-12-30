@@ -13,6 +13,7 @@ import com.example.fitlog.domain.model.ExerciseUnit
 import com.example.fitlog.domain.model.PlanSchedule
 import com.example.fitlog.domain.model.ScheduleMode
 import com.example.fitlog.domain.model.ThemeChoice
+import com.example.fitlog.domain.model.TimeFormat
 import com.example.fitlog.domain.usage.TikTokUsage
 import com.example.fitlog.domain.usage.TikTokUsageProvider
 import com.example.fitlog.domain.usecase.CalculateTikTokPenaltyUseCase
@@ -120,7 +121,7 @@ class PlansViewModel(
         }
     }
 
-    fun upsertRule(scope: String, dayOfWeek: Int, exerciseId: Long, reps: Int) {
+    fun upsertRule(scope: String, dayOfWeek: Int, exerciseId: Long, reps: Long) {
         viewModelScope.launch {
             planRepository.upsertRule(scope, dayOfWeek, exerciseId, reps)
             planRepository.fillMissedPlans(usageProvider)
@@ -199,9 +200,15 @@ class PlansViewModel(
         )
     }
 
-    fun saveExercise(id: Long?, name: String, aliases: String, unit: ExerciseUnit) {
+    fun saveExercise(
+        id: Long?,
+        name: String,
+        aliases: String,
+        unit: ExerciseUnit,
+        timeFormat: TimeFormat
+    ) {
         viewModelScope.launch {
-            workoutRepository.saveExercise(id, name, aliases, unit)
+            workoutRepository.saveExercise(id, name, aliases, unit, timeFormat)
         }
     }
 

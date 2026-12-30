@@ -3,16 +3,17 @@ package com.example.fitlog.data.local
 import androidx.room.TypeConverter
 import com.example.fitlog.domain.model.DayStatus
 import com.example.fitlog.domain.model.ExerciseUnit
+import com.example.fitlog.domain.model.TimeFormat
 
 class Converters {
 
     @TypeConverter
-    fun fromIntList(value: List<Int>): String = value.joinToString(separator = ",")
+    fun fromLongList(value: List<Long>): String = value.joinToString(separator = ",")
 
     @TypeConverter
-    fun toIntList(value: String): List<Int> =
+    fun toLongList(value: String): List<Long> =
         value.split(',')
-            .mapNotNull { it.trim().toIntOrNull() }
+            .mapNotNull { it.trim().toLongOrNull() }
 
     @TypeConverter
     fun fromDayStatus(value: DayStatus): String = value.name
@@ -27,4 +28,11 @@ class Converters {
     @TypeConverter
     fun toExerciseUnit(value: String): ExerciseUnit =
         runCatching { ExerciseUnit.valueOf(value) }.getOrDefault(ExerciseUnit.REPS)
+
+    @TypeConverter
+    fun fromTimeFormat(value: TimeFormat): String = value.name
+
+    @TypeConverter
+    fun toTimeFormat(value: String): TimeFormat =
+        runCatching { TimeFormat.valueOf(value) }.getOrDefault(TimeFormat.MINUTES_SECONDS)
 }

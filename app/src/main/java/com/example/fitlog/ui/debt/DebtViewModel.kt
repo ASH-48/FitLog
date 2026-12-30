@@ -6,6 +6,7 @@ import com.example.fitlog.data.repository.WorkoutRepository
 import com.example.fitlog.data.settings.SettingsRepository
 import com.example.fitlog.domain.model.DebtMode
 import com.example.fitlog.domain.model.ExerciseUnit
+import com.example.fitlog.domain.model.TimeFormat
 import com.example.fitlog.domain.usecase.CalculateDebtUseCase
 import com.example.fitlog.domain.usecase.DebtEvent
 import com.example.fitlog.domain.usecase.toDebtEntry
@@ -19,13 +20,15 @@ data class ExerciseDebtUi(
     val exerciseId: Long,
     val name: String,
     val unit: ExerciseUnit,
-    val debt: Int
+    val debt: Long,
+    val timeFormat: TimeFormat = TimeFormat.MINUTES_SECONDS
 )
 
 data class DebtUiState(
     val debts: List<ExerciseDebtUi> = emptyList(),
-    val total: Int = 0,
-    val totalsByUnit: Map<ExerciseUnit, Int> = emptyMap(),
+    val total: Long = 0L,
+    val totalsByUnit: Map<ExerciseUnit, Long> = emptyMap(),
+    val totalTimeFormat: TimeFormat = TimeFormat.MINUTES_SECONDS,
     val history: Map<Long, List<DebtEvent>> = emptyMap(),
     val debtMode: DebtMode = DebtMode.ALL_TIME,
     val winterMode: Boolean = false,
@@ -54,15 +57,25 @@ class DebtViewModel(
                     exerciseId = exercise.id,
                     name = exercise.name,
                     unit = exercise.unit,
-                    debt = result.byExercise[exercise.id] ?: 0
+                    debt = result.byExercise[exercise.id] ?: 0L,
+                    timeFormat = exercise.timeFormat
                 )
             },
             total = result.total,
             totalsByUnit = exercises
-                .map { exercise -> exercise.unit to (result.byExercise[exercise.id] ?: 0) }
-                .filter { (_, debt) -> debt != 0 }
+                .map { exercise -> exercise.unit to (result.byExercise[exercise.id] ?: 0L) }
+                .filter { (_, debt) -> debt != 0L }
                 .groupBy({ it.first }, { it.second })
                 .mapValues { (_, debts) -> debts.sum() },
+            totalTimeFormat = if (
+                exercises.any {
+                    it.unit == ExerciseUnit.TIME && it.timeFormat == TimeFormat.WITH_MILLIS
+                }
+            ) {
+                TimeFormat.WITH_MILLIS
+            } else {
+                TimeFormat.MINUTES_SECONDS
+            },
             history = result.history,
             debtMode = settings.debtMode,
             winterMode = settings.winterMode,

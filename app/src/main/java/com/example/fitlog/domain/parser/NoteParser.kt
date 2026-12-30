@@ -3,10 +3,12 @@ package com.example.fitlog.domain.parser
 import com.example.fitlog.domain.model.DayStatus
 import com.example.fitlog.domain.model.ExerciseCatalog
 import com.example.fitlog.domain.model.ExerciseUnit
+import com.example.fitlog.domain.model.TimeFormat
+import com.example.fitlog.domain.model.TimeFormatUtils
 import com.example.fitlog.domain.model.normalizeAlias
 import java.time.LocalDate
 import java.time.YearMonth
-import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /**
  * Построчный парсер тренировочного дневника.
@@ -265,6 +267,7 @@ class NoteParser(
             exerciseId = exerciseId,
             exerciseName = exercise?.name,
             exerciseUnit = exercise?.unit,
+            exerciseTimeFormat = exercise?.timeFormat ?: TimeFormat.MINUTES_SECONDS,
             done = done,
             planned = planned,
             debtApplied = debtApplied,
@@ -273,17 +276,23 @@ class NoteParser(
     }
 
     /**
-     * Число из заметки -> значение в БД.
+     * Число из заметки -> значение в БД (Long).
      * Километры хранятся десятыми долями, поэтому "2.5" -> 25.
+     * Время хранится в миллисекундах: "01:30" -> 90000, "90" -> 90000 (секунды).
      * Для остальных единиц дробное число недопустимо.
      */
-    private fun parseUnitNumber(text: String, unit: ExerciseUnit): Int? {
+    private fun parseUnitNumber(text: String, unit: ExerciseUnit): Long? {
         if (text.isBlank()) return null
-        return if (unit == ExerciseUnit.KILOMETERS) {
-            text.replace(',', '.').toDoubleOrNull()?.times(10)?.roundToInt()
-        } else {
-            if (text.contains('.') || text.contains(',')) return null
-            text.toIntOrNull()
+        return when (unit) {
+            ExerciseUnit.KILOMETERS ->
+                text.replace(',', '.').toDoubleOrNull()?.times(10)?.roundToLong()
+
+            ExerciseUnit.TIME -> TimeFormatUtils.parseTimeTokenToMillis(text)
+
+            else -> {
+                if (text.contains('.') || text.contains(',')) return null
+                text.toLongOrNull()
+            }
         }
     }
 
@@ -332,7 +341,8 @@ class NoteParser(
         private val FULL_DATE = Regex("""^(\d{1,2})\.(\d{1,2})(?:\s*(✅|⭕))?$""")
         private val DAY_ONLY = Regex("""^(\d{1,2})(?:\s*(✅|⭕))?$""")
         private val RANGE = Regex("""^(\d{1,2})\s*-\s*(\d{1,2})\.(\d{1,2})(?:\s+(.*))?$""")
-        private const val NUMBER = """\d+(?:[.,]\d+)?"""
+        private const val NUMBER =
+            """\d+(?::\d{1,2}){1,2}(?:[.,]\d{1,3})?|\d+(?:[.,]\d+)?"""
         private val AB = Regex("""^($NUMBER)?\s*/\s*($NUMBER)?""")
         private val SINGLE = Regex("""^($NUMBER)""")
         private val BRACKETS = Regex("""\(($NUMBER)\)""")

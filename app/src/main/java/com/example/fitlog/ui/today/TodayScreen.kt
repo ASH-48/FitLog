@@ -60,18 +60,20 @@ import com.example.fitlog.domain.model.CompletedEntriesMode
 import com.example.fitlog.domain.model.Exercise
 import com.example.fitlog.domain.model.ExerciseOrderMode
 import com.example.fitlog.domain.model.ExerciseUnit
+import com.example.fitlog.domain.model.TimeFormatUtils
 import com.example.fitlog.domain.model.TodayFilterMode
 import com.example.fitlog.ui.common.DayDateFormat
 import com.example.fitlog.ui.common.ShortDayDateFormat
 import com.example.fitlog.ui.common.SnowCap
+import com.example.fitlog.ui.common.TimeFieldsInput
 import com.example.fitlog.ui.common.filterUnitInput
 import com.example.fitlog.ui.common.formatDuration
 import com.example.fitlog.ui.common.formatPair
 import com.example.fitlog.ui.common.formatUnitInput
 import com.example.fitlog.ui.common.formatValueWithUnit
 import com.example.fitlog.ui.common.parseUnitValue
+import com.example.fitlog.ui.common.rememberTimeFieldState
 import java.time.LocalDate
-import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
 import sh.calvin.reorderable.ReorderableItem
@@ -280,7 +282,7 @@ fun TodayScreen(
                             winterMode = state.winterMode,
                             showRemove = state.filterMode == TodayFilterMode.BY_PLAN &&
                                 item.exercise.id in state.extraExerciseIds &&
-                                (item.planned ?: 0) == 0 && item.debt == 0,
+                                (item.planned ?: 0L) == 0L && item.debt == 0L,
                             onRemove = { viewModel.removeExtraExercise(item.exercise.id) },
                             inputEnabled = !state.date.isAfter(LocalDate.now()),
                             stopwatch = stopwatches[key],
@@ -436,13 +438,14 @@ private fun TodayExerciseCard(
     onRemove: () -> Unit,
     inputEnabled: Boolean,
     stopwatch: StopwatchState?,
-    onAdd: (Int) -> Unit,
+    onAdd: (Long) -> Unit,
     onExactInput: () -> Unit,
     onToggleStopwatch: () -> Unit,
     onResetStopwatch: () -> Unit,
     dragHandleModifier: Modifier
 ) {
     val unit = item.exercise.unit
+    val timeFormat = item.exercise.timeFormat
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -467,7 +470,7 @@ private fun TodayExerciseCard(
                 if (item.debt > 0) {
                     Spacer(Modifier.size(8.dp))
                     Text(
-                        text = "Долг: ${formatValueWithUnit(item.debt, unit)}",
+                        text = "Долг: ${formatValueWithUnit(item.debt, unit, timeFormat)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         maxLines = 1,
@@ -506,7 +509,7 @@ private fun TodayExerciseCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = formatPair(item.done, item.planned, unit),
+                    text = formatPair(item.done, item.planned, unit, timeFormat),
                     style = MaterialTheme.typography.headlineSmall
                 )
                 Spacer(Modifier.weight(1f))
@@ -525,7 +528,7 @@ private fun TodayExerciseCard(
                 )
             }
 
-            if (unit == ExerciseUnit.SECONDS || unit == ExerciseUnit.MINUTES) {
+            if (unit == ExerciseUnit.TIME) {
                 StopwatchBlock(
                     stopwatch = stopwatch,
                     enabled = inputEnabled,
@@ -563,7 +566,7 @@ private fun TodayExerciseCard(
                 }
             }
 
-            if (unit != ExerciseUnit.SECONDS && unit != ExerciseUnit.MINUTES) {
+            if (unit != ExerciseUnit.TIME) {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -585,15 +588,15 @@ private fun TodayExerciseCard(
 }
 
 /** -5 | +5 | +10 | +15 для повторов; -0.5 | +0.5 | +1 | +2 для км; шаг 50 м для метров. */
-private fun quickActions(unit: ExerciseUnit): List<Pair<Int, String>> = when (unit) {
+private fun quickActions(unit: ExerciseUnit): List<Pair<Long, String>> = when (unit) {
     ExerciseUnit.KILOMETERS ->
-        listOf(-5 to "-0.5", 5 to "+0.5", 10 to "+1", 20 to "+2")
+        listOf(-5L to "-0.5", 5L to "+0.5", 10L to "+1", 20L to "+2")
 
     ExerciseUnit.METERS ->
-        listOf(-50 to "-50", 50 to "+50", 100 to "+100", 200 to "+200")
+        listOf(-50L to "-50", 50L to "+50", 100L to "+100", 200L to "+200")
 
     else ->
-        listOf(-5 to "-5", 5 to "+5", 10 to "+10", 15 to "+15")
+        listOf(-5L to "-5", 5L to "+5", 10L to "+10", 15L to "+15")
 }
 
 @Composable
@@ -609,7 +612,7 @@ private fun StopwatchBlock(
     LaunchedEffect(isRunning) {
         while (isRunning) {
             now = SystemClock.elapsedRealtime()
-            delay(1_000)
+            delay(50)
         }
     }
 
@@ -618,7 +621,7 @@ private fun StopwatchBlock(
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = formatClock(elapsedMillis),
+                text = TimeFormatUtils.formatStopwatch(elapsedMillis),
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f)
             )
@@ -632,32 +635,25 @@ private fun StopwatchBlock(
     }
 }
 
-private fun formatClock(millis: Long): String {
-    val totalSeconds = millis / 1_000
-    val hours = totalSeconds / 3_600
-    val minutes = (totalSeconds % 3_600) / 60
-    val seconds = totalSeconds % 60
-    return if (hours > 0) {
-        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
-    } else {
-        String.format(Locale.US, "%02d:%02d", minutes, seconds)
-    }
-}
-
 @Composable
 private fun ExactInputDialog(
     exerciseName: String,
     unit: ExerciseUnit,
-    initialDone: Int,
-    initialPlan: Int?,
+    initialDone: Long,
+    initialPlan: Long?,
     doneEnabled: Boolean = true,
     onDismiss: () -> Unit,
-    onConfirm: (done: Int, plan: Int?) -> Unit
+    onConfirm: (done: Long, plan: Long?) -> Unit
 ) {
-    var doneText by remember { mutableStateOf(formatUnitInput(initialDone, unit)) }
+    val isTime = unit == ExerciseUnit.TIME
+    var doneText by remember { mutableStateOf(if (isTime) "" else formatUnitInput(initialDone, unit)) }
     var planText by remember {
-        mutableStateOf(initialPlan?.let { formatUnitInput(it, unit) }.orEmpty())
+        mutableStateOf(
+            if (isTime) "" else initialPlan?.let { formatUnitInput(it, unit) }.orEmpty()
+        )
     }
+    val doneTime = rememberTimeFieldState(if (isTime) initialDone else null)
+    val planTime = rememberTimeFieldState(if (isTime) initialPlan else null)
     val focusRequester = remember { FocusRequester() }
     val keyboardType = if (unit == ExerciseUnit.KILOMETERS) {
         KeyboardType.Decimal
@@ -675,31 +671,49 @@ private fun ExactInputDialog(
         title = { Text(exerciseName) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = doneText,
-                    onValueChange = { doneText = filterUnitInput(it, unit) },
-                    label = { Text("Сделано (${unit.shortLabel})") },
-                    enabled = doneEnabled,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                    modifier = Modifier.focusRequester(focusRequester)
-                )
-                OutlinedTextField(
-                    value = planText,
-                    onValueChange = { planText = filterUnitInput(it, unit) },
-                    label = { Text("План (${unit.shortLabel}, пусто = нет)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType)
-                )
+                if (isTime) {
+                    Text("Сделано", style = MaterialTheme.typography.labelLarge)
+                    TimeFieldsInput(
+                        state = doneTime,
+                        enabled = doneEnabled,
+                        minutesFocusRequester = focusRequester
+                    )
+                    Text("План (пусто = нет)", style = MaterialTheme.typography.labelLarge)
+                    TimeFieldsInput(state = planTime)
+                } else {
+                    OutlinedTextField(
+                        value = doneText,
+                        onValueChange = { doneText = filterUnitInput(it, unit) },
+                        label = { Text("Сделано (${unit.shortLabel})") },
+                        enabled = doneEnabled,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                        modifier = Modifier.focusRequester(focusRequester)
+                    )
+                    OutlinedTextField(
+                        value = planText,
+                        onValueChange = { planText = filterUnitInput(it, unit) },
+                        label = { Text("План (${unit.shortLabel}, пусто = нет)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType)
+                    )
+                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    onConfirm(
-                        parseUnitValue(doneText, unit) ?: 0,
-                        parseUnitValue(planText, unit)
-                    )
+                    if (isTime) {
+                        onConfirm(
+                            doneTime.toMillis(),
+                            if (planTime.isBlank()) null else planTime.toMillis()
+                        )
+                    } else {
+                        onConfirm(
+                            parseUnitValue(doneText, unit) ?: 0L,
+                            parseUnitValue(planText, unit)
+                        )
+                    }
                 }
             ) { Text("Сохранить") }
         },

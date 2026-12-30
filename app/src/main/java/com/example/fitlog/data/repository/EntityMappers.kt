@@ -7,6 +7,7 @@ import com.example.fitlog.data.local.entity.ExerciseEntity
 import com.example.fitlog.domain.model.DayRecord
 import com.example.fitlog.domain.model.EntryRecord
 import com.example.fitlog.domain.model.Exercise
+import com.example.fitlog.domain.model.TimeFormat
 import java.time.LocalDate
 
 fun ExerciseEntity.toDomain(): Exercise = Exercise(
@@ -16,7 +17,8 @@ fun ExerciseEntity.toDomain(): Exercise = Exercise(
     defaultBefore = defaultBefore,
     sortOrder = sortOrder,
     unit = unit,
-    isArchived = isArchived
+    isArchived = isArchived,
+    timeFormat = timeFormat
 )
 
 fun DayEntity.toDomain(): DayRecord = DayRecord(
@@ -39,7 +41,8 @@ fun EntryWithExercise.toDomain(): EntryRecord = EntryRecord(
     planned = entry.planned,
     debtApplied = entry.debtApplied,
     note = entry.note,
-    needsReview = entry.needsReview
+    needsReview = entry.needsReview,
+    exerciseTimeFormat = exerciseTimeFormat ?: TimeFormat.MINUTES_SECONDS
 )
 
 /** Запись без JOIN, когда упражнение уже загружено отдельно. */
@@ -54,5 +57,6 @@ fun EntryEntity.toDomain(exercise: Exercise?): EntryRecord = EntryRecord(
     planned = planned,
     debtApplied = debtApplied,
     note = note,
-    needsReview = needsReview
+    needsReview = needsReview,
+    exerciseTimeFormat = exercise?.timeFormat ?: TimeFormat.MINUTES_SECONDS
 )

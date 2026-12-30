@@ -5,6 +5,7 @@ import com.example.fitlog.data.repository.PlanRepository
 import com.example.fitlog.data.repository.WorkoutRepository
 import com.example.fitlog.data.settings.SettingsRepository
 import com.example.fitlog.domain.model.ExerciseUnit
+import com.example.fitlog.domain.model.TimeFormat
 import com.example.fitlog.domain.reminder.ReminderContent
 import com.example.fitlog.domain.reminder.ReminderPhraseRenderer
 import com.example.fitlog.domain.usage.TikTokUsageProvider
@@ -17,8 +18,9 @@ import kotlinx.coroutines.flow.first
 
 data class RemainingExercise(
     val name: String,
-    val remaining: Int,
-    val unit: ExerciseUnit
+    val remaining: Long,
+    val unit: ExerciseUnit,
+    val timeFormat: TimeFormat = TimeFormat.MINUTES_SECONDS
 )
 
 /**
@@ -65,24 +67,29 @@ class ReminderContentFactory(
                 .firstOrNull { it.exerciseId == exercise.id }
                 ?.reps
             val extraPenalty = if (settings.tiktokTargetExerciseId == exercise.id) {
-                penalty
+                penalty.toLong()
             } else {
-                0
+                0L
             }
 
             val planned = when {
                 explicitPlan != null -> explicitPlan
                 scheduledPlan != null -> scheduledPlan + extraPenalty
-                extraPenalty > 0 -> extraPenalty
+                extraPenalty > 0L -> extraPenalty
                 else -> null
             } ?: return@mapNotNull null
 
-            val done = dayEntries.sumOf { it.done ?: 0 }
-            val left = (planned - done).coerceAtLeast(0)
-            if (left == 0) {
+            val done = dayEntries.sumOf { it.done ?: 0L }
+            val left = (planned - done).coerceAtLeast(0L)
+            if (left == 0L) {
                 null
             } else {
-                RemainingExercise(exercise.name, left, exercise.unit)
+                RemainingExercise(
+                    name = exercise.name,
+                    remaining = left,
+                    unit = exercise.unit,
+                    timeFormat = exercise.timeFormat
+                )
             }
         }
 
@@ -92,8 +99,17 @@ class ReminderContentFactory(
             until = date
         )
         val debts = exercises.mapNotNull { exercise ->
-            val debt = debtResult.byExercise[exercise.id] ?: 0
-            if (debt > 0) RemainingExercise(exercise.name, debt, exercise.unit) else null
+            val debt = debtResult.byExercise[exercise.id] ?: 0L
+            if (debt > 0L) {
+                RemainingExercise(
+                    name = exercise.name,
+                    remaining = debt,
+                    unit = exercise.unit,
+                    timeFormat = exercise.timeFormat
+                )
+            } else {
+                null
+            }
         }
 
         if (!force) {
@@ -115,4 +131,6 @@ class ReminderContentFactory(
 }
 
 private fun List<RemainingExercise>.asText(): String =
-    joinToString(", ") { "${it.name} ${formatValueWithUnit(it.remaining, it.unit)}" }
+    joinToString(", ") {
+        "${it.name} ${formatValueWithUnit(it.remaining, it.unit, it.timeFormat)}"
+    }

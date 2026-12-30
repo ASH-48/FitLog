@@ -4,6 +4,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.example.fitlog.domain.model.ExerciseUnit
+import com.example.fitlog.domain.model.TimeFormat
 
 @Entity(tableName = "exercises")
 data class ExerciseEntity(
@@ -23,5 +24,7 @@ data class ExerciseEntity(
     @ColumnInfo(defaultValue = "'REPS'")
     val unit: ExerciseUnit = ExerciseUnit.REPS,
     @ColumnInfo(defaultValue = "0")
-    val isArchived: Boolean = false
+    val isArchived: Boolean = false,
+    @ColumnInfo(defaultValue = "'MINUTES_SECONDS'")
+    val timeFormat: TimeFormat = TimeFormat.MINUTES_SECONDS
 )

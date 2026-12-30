@@ -40,9 +40,11 @@ import com.example.fitlog.domain.model.Exercise
 import com.example.fitlog.domain.model.ExerciseUnit
 import com.example.fitlog.ui.common.DayDateFormat
 import com.example.fitlog.ui.common.DropdownField
+import com.example.fitlog.ui.common.TimeFieldsInput
 import com.example.fitlog.ui.common.filterUnitInput
 import com.example.fitlog.ui.common.formatUnitInput
 import com.example.fitlog.ui.common.parseUnitValue
+import com.example.fitlog.ui.common.rememberTimeFieldState
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -51,9 +53,9 @@ import kotlinx.coroutines.delay
 data class EntryDraft(
     val epochDay: Long,
     val exerciseId: Long?,
-    val done: Int?,
-    val planned: Int?,
-    val debtApplied: List<Int> = emptyList(),
+    val done: Long?,
+    val planned: Long?,
+    val debtApplied: List<Long> = emptyList(),
     val note: String? = null
 )
 
@@ -80,29 +82,44 @@ fun EntryEditorSheet(
     val initialExerciseId = initial.exerciseId ?: exercises.firstOrNull()?.id
     val initialUnit = exercises.firstOrNull { it.id == initialExerciseId }?.unit
         ?: ExerciseUnit.REPS
+    val initialIsTime = initialUnit == ExerciseUnit.TIME
+    val initialBracketsSum = initial.debtApplied.sum().takeIf { it > 0L }
 
     var date by remember { mutableStateOf(LocalDate.ofEpochDay(initial.epochDay)) }
     var exerciseId by remember { mutableStateOf(initialExerciseId) }
     var doneText by remember {
-        mutableStateOf(initial.done?.let { formatUnitInput(it, initialUnit) }.orEmpty())
+        mutableStateOf(
+            if (initialIsTime) "" else initial.done?.let { formatUnitInput(it, initialUnit) }.orEmpty()
+        )
     }
     var plannedText by remember {
-        mutableStateOf(initial.planned?.let { formatUnitInput(it, initialUnit) }.orEmpty())
+        mutableStateOf(
+            if (initialIsTime) "" else initial.planned?.let { formatUnitInput(it, initialUnit) }.orEmpty()
+        )
     }
     var bracketsText by remember {
         mutableStateOf(
-            initial.debtApplied.sum()
-                .takeIf { it > 0 }
-                ?.let { formatUnitInput(it, initialUnit) }
-                .orEmpty()
+            if (initialIsTime) "" else initialBracketsSum?.let { formatUnitInput(it, initialUnit) }.orEmpty()
         )
     }
+    val doneTime = rememberTimeFieldState(if (initialIsTime) initial.done else null)
+    val plannedTime = rememberTimeFieldState(if (initialIsTime) initial.planned else null)
+    val bracketsTime = rememberTimeFieldState(if (initialIsTime) initialBracketsSum else null)
     var noteText by remember { mutableStateOf(initial.note.orEmpty()) }
     var showDatePicker by remember { mutableStateOf(false) }
 
     val unit = exercises.firstOrNull { it.id == exerciseId }?.unit ?: ExerciseUnit.REPS
-    val done = parseUnitValue(doneText, unit)
-    val planned = parseUnitValue(plannedText, unit)
+    val isTimeUnit = unit == ExerciseUnit.TIME
+    val done = if (isTimeUnit) {
+        if (doneTime.isBlank()) null else doneTime.toMillis()
+    } else {
+        parseUnitValue(doneText, unit)
+    }
+    val planned = if (isTimeUnit) {
+        if (plannedTime.isBlank()) null else plannedTime.toMillis()
+    } else {
+        parseUnitValue(plannedText, unit)
+    }
 
     val doneFocusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -172,45 +189,77 @@ fun EntryEditorSheet(
                 label = "Упражнение",
                 selected = exerciseId ?: -1L,
                 options = selectableExercises.map { it.id to it.name },
-                onSelect = { exerciseId = it }
+                onSelect = { newId ->
+                    if (newId != exerciseId) {
+                        val oldDone = done
+                        val oldPlanned = planned
+                        val oldBrackets = if (isTimeUnit) {
+                            if (bracketsTime.isBlank()) null else bracketsTime.toMillis()
+                        } else {
+                            parseUnitValue(bracketsText, unit)
+                        }
+                        exerciseId = newId
+                        val newUnit = exercises.firstOrNull { it.id == newId }?.unit
+                            ?: ExerciseUnit.REPS
+                        if (newUnit == ExerciseUnit.TIME) {
+                            doneTime.setFromMillis(oldDone)
+                            plannedTime.setFromMillis(oldPlanned)
+                            bracketsTime.setFromMillis(oldBrackets)
+                        } else {
+                            doneText = oldDone?.let { formatUnitInput(it, newUnit) }.orEmpty()
+                            plannedText = oldPlanned?.let { formatUnitInput(it, newUnit) }.orEmpty()
+                            bracketsText = oldBrackets?.let { formatUnitInput(it, newUnit) }.orEmpty()
+                        }
+                    }
+                }
             )
 
             // ---- сделано / план -------------------------------------------
-            val keyboardType = if (unit == ExerciseUnit.KILOMETERS) {
-                KeyboardType.Decimal
+            if (isTimeUnit) {
+                Text("Сделано", style = MaterialTheme.typography.labelLarge)
+                TimeFieldsInput(
+                    state = doneTime,
+                    minutesFocusRequester = doneFocusRequester
+                )
+                Text("План (пусто = нет)", style = MaterialTheme.typography.labelLarge)
+                TimeFieldsInput(state = plannedTime)
             } else {
-                KeyboardType.Number
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = doneText,
-                    onValueChange = { doneText = filterUnitInput(it, unit) },
-                    label = { Text("Сделано (${unit.shortLabel})") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                    modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(doneFocusRequester)
-                )
-                OutlinedTextField(
-                    value = plannedText,
-                    onValueChange = { plannedText = filterUnitInput(it, unit) },
-                    label = {
-                        Text(
-                            text = "План (${unit.shortLabel})",
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                    trailingIcon = {
-                        if (plannedText.isNotEmpty()) {
-                            IconButton(onClick = { plannedText = "" }) { Text("×") }
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+                val keyboardType = if (unit == ExerciseUnit.KILOMETERS) {
+                    KeyboardType.Decimal
+                } else {
+                    KeyboardType.Number
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = doneText,
+                        onValueChange = { doneText = filterUnitInput(it, unit) },
+                        label = { Text("Сделано (${unit.shortLabel})") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(doneFocusRequester)
+                    )
+                    OutlinedTextField(
+                        value = plannedText,
+                        onValueChange = { plannedText = filterUnitInput(it, unit) },
+                        label = {
+                            Text(
+                                text = "План (${unit.shortLabel})",
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                        trailingIcon = {
+                            if (plannedText.isNotEmpty()) {
+                                IconButton(onClick = { plannedText = "" }) { Text("×") }
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             // ---- заметка ---------------------------------------------------
@@ -224,29 +273,49 @@ fun EntryEditorSheet(
 
             // ---- скобки из старых импортированных записей --------------------
             if (mode is EntryEditorMode.Edit) {
-                OutlinedTextField(
-                    value = bracketsText,
-                    onValueChange = { bracketsText = filterUnitInput(it, unit) },
-                    label = { Text("Скобки долга (${unit.shortLabel}, сумма)") },
-                    supportingText = { Text("Опционально, для старых импортированных записей") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = if (unit == ExerciseUnit.KILOMETERS) {
-                            KeyboardType.Decimal
-                        } else {
-                            KeyboardType.Number
-                        }
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (isTimeUnit) {
+                    Text(
+                        text = "Скобки долга (пусто = нет)",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    TimeFieldsInput(state = bracketsTime)
+                    Text(
+                        text = "Опционально, для старых импортированных записей",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = bracketsText,
+                        onValueChange = { bracketsText = filterUnitInput(it, unit) },
+                        label = { Text("Скобки долга (${unit.shortLabel}, сумма)") },
+                        supportingText = {
+                            Text("Опционально, для старых импортированных записей")
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = if (unit == ExerciseUnit.KILOMETERS) {
+                                KeyboardType.Decimal
+                            } else {
+                                KeyboardType.Number
+                            }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
 
             // ---- действия --------------------------------------------------
             Button(
                 onClick = {
                     val applied = if (mode is EntryEditorMode.Edit) {
-                        parseUnitValue(bracketsText, unit)
-                            ?.takeIf { it > 0 }
+                        val parsedBrackets = if (isTimeUnit) {
+                            if (bracketsTime.isBlank()) null else bracketsTime.toMillis()
+                        } else {
+                            parseUnitValue(bracketsText, unit)
+                        }
+                        parsedBrackets
+                            ?.takeIf { it > 0L }
                             ?.let { listOf(it) }
                             .orEmpty()
                     } else {

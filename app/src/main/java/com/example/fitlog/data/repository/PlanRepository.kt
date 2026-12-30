@@ -63,7 +63,7 @@ class PlanRepository(
         )
     }
 
-    suspend fun upsertRule(scope: String, dayOfWeek: Int, exerciseId: Long, reps: Int) {
+    suspend fun upsertRule(scope: String, dayOfWeek: Int, exerciseId: Long, reps: Long) {
         database.planDao().upsertRule(
             PlanRuleEntity(
                 scope = scope,
@@ -166,7 +166,7 @@ class PlanRepository(
                     if (
                         planned.exerciseId in existingIds ||
                         planned.exerciseId !in existingExerciseIds ||
-                        planned.reps <= 0
+                        planned.reps <= 0L
                     ) {
                         continue
                     }
@@ -178,7 +178,7 @@ class PlanRepository(
                             dayEpochDay = epochDay,
                             exerciseId = planned.exerciseId,
                             rawLine = "0/$totalPlan",
-                            done = 0,
+                            done = 0L,
                             planned = totalPlan
                         )
                     )

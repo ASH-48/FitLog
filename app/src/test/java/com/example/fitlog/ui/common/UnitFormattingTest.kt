@@ -1,6 +1,7 @@
 package com.example.fitlog.ui.common
 
 import com.example.fitlog.domain.model.ExerciseUnit
+import com.example.fitlog.domain.model.TimeFormat
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -8,37 +9,55 @@ class UnitFormattingTest {
 
     @Test
     fun `kilometers are stored as tenths`() {
-        assertEquals(25, parseUnitValue("2.5", ExerciseUnit.KILOMETERS))
-        assertEquals(25, parseUnitValue("2,5", ExerciseUnit.KILOMETERS))
-        assertEquals(30, parseUnitValue("3", ExerciseUnit.KILOMETERS))
+        assertEquals(25L, parseUnitValue("2.5", ExerciseUnit.KILOMETERS))
+        assertEquals(25L, parseUnitValue("2,5", ExerciseUnit.KILOMETERS))
+        assertEquals(30L, parseUnitValue("3", ExerciseUnit.KILOMETERS))
     }
 
     @Test
     fun `kilometers are displayed without trailing zero`() {
-        assertEquals("3", formatKilometers(30))
-        assertEquals("2.5", formatKilometers(25))
+        assertEquals("3", formatKilometers(30L))
+        assertEquals("2.5", formatKilometers(25L))
     }
 
     @Test
-    fun `seconds are displayed as minutes and seconds`() {
-        assertEquals("45 сек", formatSeconds(45))
-        assertEquals("1 мин 30 сек", formatSeconds(90))
-        assertEquals("2 мин", formatSeconds(120))
+    fun `time is displayed as minutes and seconds`() {
+        assertEquals("00:45", formatUnitValue(45_000L, ExerciseUnit.TIME))
+        assertEquals("01:30", formatUnitValue(90_000L, ExerciseUnit.TIME))
+        assertEquals("02:00", formatUnitValue(120_000L, ExerciseUnit.TIME))
+        assertEquals("1:00:00", formatUnitValue(3_600_000L, ExerciseUnit.TIME))
+    }
+
+    @Test
+    fun `time with millis is displayed with three fraction digits`() {
+        assertEquals(
+            "01:30.250",
+            formatUnitValue(90_250L, ExerciseUnit.TIME, TimeFormat.WITH_MILLIS)
+        )
     }
 
     @Test
     fun `pair formatting includes the unit`() {
-        assertEquals("45 / 60 раз", formatPair(45, 60, ExerciseUnit.REPS))
-        assertEquals("15 / 20 мин", formatPair(15, 20, ExerciseUnit.MINUTES))
-        assertEquals("1 мин 30 сек / 2 мин", formatPair(90, 120, ExerciseUnit.SECONDS))
-        assertEquals("2.5 / 5 км", formatPair(25, 50, ExerciseUnit.KILOMETERS))
+        assertEquals("45 / 60 раз", formatPair(45L, 60L, ExerciseUnit.REPS))
+        assertEquals("01:30 / 02:00", formatPair(90_000L, 120_000L, ExerciseUnit.TIME))
+        assertEquals(
+            "01:30.500 / 02:00.000",
+            formatPair(90_500L, 120_000L, ExerciseUnit.TIME, TimeFormat.WITH_MILLIS)
+        )
+        assertEquals("2.5 / 5 км", formatPair(25L, 50L, ExerciseUnit.KILOMETERS))
     }
 
     @Test
     fun `single value formatting includes the unit`() {
-        assertEquals("20 раз", formatValueWithUnit(20, ExerciseUnit.REPS))
-        assertEquals("1 мин 30 сек", formatValueWithUnit(90, ExerciseUnit.SECONDS))
-        assertEquals("2.5 км", formatValueWithUnit(25, ExerciseUnit.KILOMETERS))
+        assertEquals("20 раз", formatValueWithUnit(20L, ExerciseUnit.REPS))
+        assertEquals("01:30", formatValueWithUnit(90_000L, ExerciseUnit.TIME))
+        assertEquals("2.5 км", formatValueWithUnit(25L, ExerciseUnit.KILOMETERS))
+    }
+
+    @Test
+    fun `time input parses token to millis`() {
+        assertEquals(90_000L, parseUnitValue("01:30", ExerciseUnit.TIME))
+        assertEquals(90_000L, parseUnitValue("90", ExerciseUnit.TIME))
     }
 
     @Test
@@ -49,9 +68,9 @@ class UnitFormattingTest {
 
     @Test
     fun `meters are plain integers with short label`() {
-        assertEquals("400 / 1000 м", formatPair(400, 1000, ExerciseUnit.METERS))
-        assertEquals("200 м", formatValueWithUnit(200, ExerciseUnit.METERS))
-        assertEquals(400, parseUnitValue("400", ExerciseUnit.METERS))
+        assertEquals("400 / 1000 м", formatPair(400L, 1000L, ExerciseUnit.METERS))
+        assertEquals("200 м", formatValueWithUnit(200L, ExerciseUnit.METERS))
+        assertEquals(400L, parseUnitValue("400", ExerciseUnit.METERS))
         assertEquals("400", filterUnitInput("400 м", ExerciseUnit.METERS))
     }
 }

@@ -2,6 +2,7 @@ package com.example.fitlog.data.backup
 
 import androidx.room.withTransaction
 import com.example.fitlog.data.local.AppDatabase
+import com.example.fitlog.data.local.TimeMigration
 import com.example.fitlog.data.local.entity.AliasEntity
 import com.example.fitlog.data.local.entity.DayEntity
 import com.example.fitlog.data.local.entity.EntryEntity
@@ -14,6 +15,7 @@ import com.example.fitlog.domain.export.NoteTextExporter
 import com.example.fitlog.domain.model.DayStatus
 import com.example.fitlog.domain.model.ExerciseUnit
 import com.example.fitlog.domain.model.ScheduleMode
+import com.example.fitlog.domain.model.TimeFormat
 import java.time.Instant
 import kotlinx.serialization.json.Json
 
@@ -70,7 +72,8 @@ class BackupRepository(
                     defaultBefore = it.defaultBefore,
                     sortOrder = it.sortOrder,
                     unit = it.unit.name,
-                    isArchived = it.isArchived
+                    isArchived = it.isArchived,
+                    timeFormat = it.timeFormat.name
                 )
             },
             aliases = exerciseDao.getAliases().map { BackupAlias(it.alias, it.exerciseId) },
@@ -110,12 +113,17 @@ class BackupRepository(
     /**
      * Полностью заменяет тренировочные данные содержимым резервной копии.
      * Настройки темы/TikTok не трогаются, режим расписания восстанавливается.
+     * Старые копии с единицами SECONDS/MINUTES переводятся в TIME (мс).
      */
     suspend fun restoreFromJson(text: String): RestoreStats {
         val backup = json.decodeFromString(BackupFile.serializer(), text)
         require(backup.version == 1) {
             "Неподдерживаемая версия резервной копии: ${backup.version}"
         }
+
+        val oldUnits = backup.exercises.associate { it.id to it.unit }
+        fun multiplierFor(exerciseId: Long?): Long =
+            exerciseId?.let { oldUnits[it] }?.let { TimeMigration.multiplierFor(it) } ?: 1L
 
         database.withTransaction {
             val exerciseDao = database.exerciseDao()
@@ -131,16 +139,24 @@ class BackupRepository(
             exerciseDao.deleteAllExercises()
 
             exerciseDao.insertExercises(
-                backup.exercises.map {
+                backup.exercises.map { item ->
+                    val unit = TimeMigration.unitFor(item.unit)
+                    val timeFormat = when {
+                        item.unit == "SECONDS" || item.unit == "MINUTES" ->
+                            TimeMigration.timeFormatFor(item.unit) ?: TimeFormat.MINUTES_SECONDS
+
+                        else -> runCatching { TimeFormat.valueOf(item.timeFormat) }
+                            .getOrDefault(TimeFormat.MINUTES_SECONDS)
+                    }
                     ExerciseEntity(
-                        id = it.id,
-                        name = it.name,
-                        defaultFromEpochDay = it.defaultFromEpochDay,
-                        defaultBefore = it.defaultBefore,
-                        sortOrder = it.sortOrder,
-                        unit = runCatching { ExerciseUnit.valueOf(it.unit) }
-                            .getOrDefault(ExerciseUnit.REPS),
-                        isArchived = it.isArchived
+                        id = item.id,
+                        name = item.name,
+                        defaultFromEpochDay = item.defaultFromEpochDay,
+                        defaultBefore = item.defaultBefore,
+                        sortOrder = item.sortOrder,
+                        unit = unit,
+                        isArchived = item.isArchived,
+                        timeFormat = timeFormat
                     )
                 }
             )
@@ -160,23 +176,29 @@ class BackupRepository(
                 }
             )
             entryDao.insertAll(
-                backup.entries.map {
+                backup.entries.map { item ->
+                    val multiplier = multiplierFor(item.exerciseId)
                     EntryEntity(
-                        id = it.id,
-                        dayEpochDay = it.dayEpochDay,
-                        exerciseId = it.exerciseId,
-                        rawLine = it.rawLine,
-                        done = it.done,
-                        planned = it.planned,
-                        debtApplied = it.debtApplied,
-                        note = it.note,
-                        needsReview = it.needsReview
+                        id = item.id,
+                        dayEpochDay = item.dayEpochDay,
+                        exerciseId = item.exerciseId,
+                        rawLine = item.rawLine,
+                        done = TimeMigration.scaleValue(item.done, multiplier),
+                        planned = TimeMigration.scaleValue(item.planned, multiplier),
+                        debtApplied = item.debtApplied.map { it * multiplier },
+                        note = item.note,
+                        needsReview = item.needsReview
                     )
                 }
             )
             planDao.insertRules(
-                backup.planRules.map {
-                    PlanRuleEntity(it.scope, it.dayOfWeek, it.exerciseId, it.reps)
+                backup.planRules.map { item ->
+                    PlanRuleEntity(
+                        scope = item.scope,
+                        dayOfWeek = item.dayOfWeek,
+                        exerciseId = item.exerciseId,
+                        reps = item.reps * multiplierFor(item.exerciseId)
+                    )
                 }
             )
             planDao.insertWeekDays(

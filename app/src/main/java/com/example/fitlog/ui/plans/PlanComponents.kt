@@ -1,14 +1,12 @@
 package com.example.fitlog.ui.plans
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -16,7 +14,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,11 +34,14 @@ import androidx.compose.ui.unit.dp
 import com.example.fitlog.domain.model.Exercise
 import com.example.fitlog.domain.model.ExerciseUnit
 import com.example.fitlog.domain.model.PlannedExercise
-import com.example.fitlog.ui.common.filterUnitInput
+import com.example.fitlog.domain.model.TimeFormat
 import com.example.fitlog.ui.common.SnowCapped
+import com.example.fitlog.ui.common.TimeFieldsInput
+import com.example.fitlog.ui.common.filterUnitInput
 import com.example.fitlog.ui.common.formatUnitInput
 import com.example.fitlog.ui.common.formatValueWithUnit
 import com.example.fitlog.ui.common.parseUnitValue
+import com.example.fitlog.ui.common.rememberTimeFieldState
 import java.time.DayOfWeek
 
 internal data class PlanEditorTarget(
@@ -129,6 +129,7 @@ internal fun DayPlanCard(
                     val exercise = exercises.firstOrNull { it.id == planned.exerciseId }
                     val name = exercise?.name ?: "Упражнение ${planned.exerciseId}"
                     val unit = exercise?.unit ?: ExerciseUnit.REPS
+                    val timeFormat = exercise?.timeFormat ?: TimeFormat.MINUTES_SECONDS
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -142,7 +143,7 @@ internal fun DayPlanCard(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = formatValueWithUnit(planned.reps, unit),
+                            text = formatValueWithUnit(planned.reps, unit, timeFormat),
                             style = MaterialTheme.typography.titleSmall
                         )
                         IconButton(onClick = { onDelete(planned.exerciseId) }) {
@@ -173,20 +174,31 @@ internal fun PlanExerciseDialog(
     target: PlanEditorTarget,
     exercises: List<Exercise>,
     onDismiss: () -> Unit,
-    onConfirm: (exerciseId: Long, reps: Int) -> Unit
+    onConfirm: (exerciseId: Long, reps: Long) -> Unit
 ) {
     var exerciseId by remember {
         mutableStateOf(target.existing?.exerciseId ?: exercises.firstOrNull()?.id)
     }
-    val selectedUnit = exercises.firstOrNull { it.id == exerciseId }?.unit ?: ExerciseUnit.REPS
+    val selectedExercise = exercises.firstOrNull { it.id == exerciseId }
+    val selectedUnit = selectedExercise?.unit ?: ExerciseUnit.REPS
+    val isTime = selectedUnit == ExerciseUnit.TIME
     var repsText by remember {
         mutableStateOf(
-            target.existing?.reps
+            if (isTime) "" else target.existing?.reps
                 ?.let { formatUnitInput(it, selectedUnit) }
                 .orEmpty()
         )
     }
+    val repsTime = rememberTimeFieldState(
+        if (isTime) target.existing?.reps else null
+    )
     var expanded by remember { mutableStateOf(false) }
+
+    val parsedValue: Long? = if (isTime) {
+        if (repsTime.isBlank()) null else repsTime.toMillis()
+    } else {
+        parseUnitValue(repsText, selectedUnit)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -199,8 +211,7 @@ internal fun PlanExerciseDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            exercises.firstOrNull { it.id == exerciseId }?.name
-                                ?: "Выбрать упражнение"
+                            selectedExercise?.name ?: "Выбрать упражнение"
                         )
                     }
                     DropdownMenu(
@@ -214,6 +225,7 @@ internal fun PlanExerciseDialog(
                                     if (exerciseId != exercise.id) {
                                         exerciseId = exercise.id
                                         repsText = ""
+                                        repsTime.clear()
                                     }
                                     expanded = false
                                 }
@@ -221,38 +233,42 @@ internal fun PlanExerciseDialog(
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = repsText,
-                    onValueChange = { repsText = filterUnitInput(it, selectedUnit) },
-                    label = {
-                        Text(
-                            text = "Значение (${selectedUnit.shortLabel})",
-                            maxLines = 1,
-                            softWrap = false
+                if (isTime) {
+                    Text("Значение (Мин : Сек : Мс)", style = MaterialTheme.typography.labelLarge)
+                    TimeFieldsInput(state = repsTime)
+                } else {
+                    OutlinedTextField(
+                        value = repsText,
+                        onValueChange = { repsText = filterUnitInput(it, selectedUnit) },
+                        label = {
+                            Text(
+                                text = "Значение (${selectedUnit.shortLabel})",
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = if (selectedUnit == ExerciseUnit.KILOMETERS) {
+                                KeyboardType.Decimal
+                            } else {
+                                KeyboardType.Number
+                            }
                         )
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = if (selectedUnit == ExerciseUnit.KILOMETERS) {
-                            KeyboardType.Decimal
-                        } else {
-                            KeyboardType.Number
-                        }
                     )
-                )
+                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
                     exerciseId?.let { id ->
-                        parseUnitValue(repsText, selectedUnit)?.let { reps ->
+                        parsedValue?.let { reps ->
                             onConfirm(id, reps)
                         }
                     }
                 },
-                enabled = exerciseId != null &&
-                    (parseUnitValue(repsText, selectedUnit) ?: 0) > 0
+                enabled = exerciseId != null && (parsedValue ?: 0L) > 0L
             ) {
                 Text(if (target.existing == null) "Добавить" else "Сохранить")
             }

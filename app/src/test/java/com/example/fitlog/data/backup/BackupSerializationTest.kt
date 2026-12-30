@@ -38,4 +38,31 @@ class BackupSerializationTest {
 
         assertEquals(backup, decoded)
     }
+
+    @Test
+    fun `old backup without timeFormat gets default`() {
+        val json = Json { ignoreUnknownKeys = true }
+        val old = """
+            {
+              "version": 1,
+              "exercises": [
+                {"id": 1, "name": "Планка", "unit": "SECONDS"},
+                {"id": 2, "name": "Брусья", "unit": "REPS"}
+              ],
+              "entries": [
+                {"id": 1, "dayEpochDay": 20000, "exerciseId": 1, "rawLine": "90",
+                 "done": 90, "planned": 120, "debtApplied": [10, 20]}
+              ],
+              "planRules": [
+                {"scope": "DAILY", "dayOfWeek": 0, "exerciseId": 1, "reps": 60}
+              ]
+            }
+        """.trimIndent()
+
+        val decoded = json.decodeFromString(BackupFile.serializer(), old)
+        assertEquals("MINUTES_SECONDS", decoded.exercises[0].timeFormat)
+        assertEquals(90L, decoded.entries.single().done)
+        assertEquals(listOf(10L, 20L), decoded.entries.single().debtApplied)
+        assertEquals(60L, decoded.planRules.single().reps)
+    }
 }

@@ -27,7 +27,8 @@ data class BackupExercise(
     val defaultBefore: Boolean? = null,
     val sortOrder: Int = 0,
     val unit: String = "REPS",
-    val isArchived: Boolean = false
+    val isArchived: Boolean = false,
+    val timeFormat: String = "MINUTES_SECONDS"
 )
 
 @Serializable
@@ -48,9 +49,9 @@ data class BackupEntry(
     val dayEpochDay: Long,
     val exerciseId: Long? = null,
     val rawLine: String = "",
-    val done: Int? = null,
-    val planned: Int? = null,
-    val debtApplied: List<Int> = emptyList(),
+    val done: Long? = null,
+    val planned: Long? = null,
+    val debtApplied: List<Long> = emptyList(),
     val note: String? = null,
     val needsReview: Boolean = false
 )
@@ -60,7 +61,7 @@ data class BackupPlanRule(
     val scope: String,
     val dayOfWeek: Int,
     val exerciseId: Long,
-    val reps: Int
+    val reps: Long
 )
 
 @Serializable

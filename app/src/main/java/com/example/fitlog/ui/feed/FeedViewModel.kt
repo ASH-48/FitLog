@@ -28,7 +28,7 @@ data class FeedDayUi(
 data class FeedUiState(
     val days: List<FeedDayUi> = emptyList(),
     val exercises: List<Exercise> = emptyList(),
-    val lastPlans: Map<Long, Int> = emptyMap(),
+    val lastPlans: Map<Long, Long> = emptyMap(),
     val winterMode: Boolean = false,
     val isLoading: Boolean = true
 )
@@ -141,8 +141,8 @@ class FeedViewModel(
 }
 
 /** Записи приходят из DAO в хронологическом порядке, поэтому последняя с планом и побеждает. */
-private fun List<EntryRecord>.lastPlansByExercise(): Map<Long, Int> {
-    val result = mutableMapOf<Long, Int>()
+private fun List<EntryRecord>.lastPlansByExercise(): Map<Long, Long> {
+    val result = mutableMapOf<Long, Long>()
     forEach { entry ->
         val exerciseId = entry.exerciseId ?: return@forEach
         val planned = entry.planned ?: return@forEach
@@ -152,7 +152,7 @@ private fun List<EntryRecord>.lastPlansByExercise(): Map<Long, Int> {
 }
 
 private fun EntryDraft.normalized(): EntryDraft =
-    copy(done = done ?: if (planned != null) 0 else null)
+    copy(done = done ?: if (planned != null) 0L else null)
 
 private fun EntryDraft.toRawLine(): String = buildString {
     append(done ?: 0)

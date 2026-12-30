@@ -28,10 +28,10 @@ data class EntryEntity(
     val dayEpochDay: Long,
     val exerciseId: Long? = null,
     val rawLine: String,
-    val done: Int? = null,
-    val planned: Int? = null,
+    val done: Long? = null,
+    val planned: Long? = null,
     /** Числа из скобок: (10)(20) -> [10, 20]. */
-    val debtApplied: List<Int> = emptyList(),
+    val debtApplied: List<Long> = emptyList(),
     val note: String? = null,
     val needsReview: Boolean = false
 )

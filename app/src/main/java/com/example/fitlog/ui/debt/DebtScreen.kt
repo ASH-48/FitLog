@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.fitlog.domain.model.DebtMode
 import com.example.fitlog.domain.model.ExerciseUnit
+import com.example.fitlog.domain.model.TimeFormat
 import com.example.fitlog.domain.usecase.DebtEvent
 import com.example.fitlog.domain.usecase.DebtEventKind
 import com.example.fitlog.ui.common.DayDateFormat
@@ -83,7 +84,14 @@ fun DebtScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item { TotalDebtCard(state.totalsByUnit, state.debtMode, state.winterMode) }
+                item {
+                    TotalDebtCard(
+                        totals = state.totalsByUnit,
+                        timeFormat = state.totalTimeFormat,
+                        debtMode = state.debtMode,
+                        winterMode = state.winterMode
+                    )
+                }
                 items(state.debts, key = { it.exerciseId }) { debt ->
                     DebtRow(debtUi = debt, winterMode = state.winterMode, onClick = { selectedExercise = debt })
                 }
@@ -110,7 +118,8 @@ fun DebtScreen(
 
 @Composable
 private fun TotalDebtCard(
-    totals: Map<ExerciseUnit, Int>,
+    totals: Map<ExerciseUnit, Long>,
+    timeFormat: TimeFormat,
     debtMode: DebtMode,
     winterMode: Boolean
 ) {
@@ -135,7 +144,7 @@ private fun TotalDebtCard(
             } else if (totals.size == 1) {
                 val (unit, value) = totals.entries.single()
                 Text(
-                    text = formatValueWithUnit(value, unit),
+                    text = formatValueWithUnit(value, unit, timeFormat),
                     style = MaterialTheme.typography.headlineLarge,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
@@ -143,7 +152,7 @@ private fun TotalDebtCard(
                 Column {
                     totals.forEach { (unit, value) ->
                         Text(
-                            text = formatValueWithUnit(value, unit),
+                            text = formatValueWithUnit(value, unit, timeFormat),
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
@@ -176,9 +185,9 @@ private fun DebtRow(debtUi: ExerciseDebtUi, winterMode: Boolean, onClick: () -> 
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = formatValueWithUnit(debtUi.debt, debtUi.unit),
+                text = formatValueWithUnit(debtUi.debt, debtUi.unit, debtUi.timeFormat),
                 style = MaterialTheme.typography.titleMedium,
-                color = if (debtUi.debt > 0) {
+                color = if (debtUi.debt > 0L) {
                     MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.primary
@@ -209,10 +218,13 @@ private fun DebtHistoryDialog(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Текущий долг: ${formatValueWithUnit(exercise.debt, exercise.unit)}",
+                        text = "Текущий долг: " +
+                            formatValueWithUnit(exercise.debt, exercise.unit, exercise.timeFormat),
                         style = MaterialTheme.typography.titleSmall
                     )
-                    events.forEach { event -> DebtEventRow(event, exercise.unit) }
+                    events.forEach { event ->
+                        DebtEventRow(event, exercise.unit, exercise.timeFormat)
+                    }
                 }
             }
         },
@@ -223,7 +235,11 @@ private fun DebtHistoryDialog(
 }
 
 @Composable
-private fun DebtEventRow(event: DebtEvent, unit: ExerciseUnit) {
+private fun DebtEventRow(
+    event: DebtEvent,
+    unit: ExerciseUnit,
+    timeFormat: TimeFormat
+) {
     val isDeficit = event.kind == DebtEventKind.DEFICIT
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -234,9 +250,9 @@ private fun DebtEventRow(event: DebtEvent, unit: ExerciseUnit) {
             )
             Text(
                 text = if (isDeficit) {
-                    "+${formatValueWithUnit(event.amount, unit)}"
+                    "+${formatValueWithUnit(event.amount, unit, timeFormat)}"
                 } else {
-                    "−${formatValueWithUnit(event.amount, unit)}"
+                    "−${formatValueWithUnit(event.amount, unit, timeFormat)}"
                 },
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
@@ -268,7 +284,7 @@ private fun DebtEventRow(event: DebtEvent, unit: ExerciseUnit) {
             )
         }
         Text(
-            text = "долг после: ${formatValueWithUnit(event.debtAfter, unit)}",
+            text = "долг после: ${formatValueWithUnit(event.debtAfter, unit, timeFormat)}",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.outline
         )

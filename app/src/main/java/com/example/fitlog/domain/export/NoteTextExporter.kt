@@ -5,6 +5,8 @@ import com.example.fitlog.domain.model.DayStatus
 import com.example.fitlog.domain.model.EntryRecord
 import com.example.fitlog.domain.model.Exercise
 import com.example.fitlog.domain.model.ExerciseUnit
+import com.example.fitlog.domain.model.TimeFormat
+import com.example.fitlog.domain.model.TimeFormatUtils
 import com.example.fitlog.domain.model.normalizeAlias
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -46,15 +48,18 @@ object NoteTextExporter {
                     .forEach { entry ->
                         val exercise = entry.exerciseId?.let(exerciseById::get) ?: return@forEach
                         val unit = exercise.unit
+                        val timeFormat = exercise.timeFormat
                         val token = (aliasesByExercise[exercise.id]?.firstOrNull() ?: exercise.name)
                             .normalizeAlias()
                             .ifEmpty { exercise.name.normalizeAlias() }
 
-                        append(formatValue(entry.done ?: 0, unit))
-                        entry.planned?.let { append('/').append(formatValue(it, unit)) }
+                        append(formatValue(entry.done ?: 0L, unit, timeFormat))
+                        entry.planned?.let {
+                            append('/').append(formatValue(it, unit, timeFormat))
+                        }
                         append(' ').append(token)
                         entry.debtApplied.forEach {
-                            append(" (").append(formatValue(it, unit)).append(')')
+                            append(" (").append(formatValue(it, unit, timeFormat)).append(')')
                         }
                         appendLine()
                     }
@@ -65,15 +70,23 @@ object NoteTextExporter {
         }.trimEnd()
     }
 
-    /** Значение для отчёта: километры дробным числом через точку, остальные — целым. */
-    fun formatValue(value: Int, unit: ExerciseUnit): String = when (unit) {
+    /**
+     * Значение для отчёта: километры дробным числом через точку,
+     * время — MM:SS / MM:SS.mmm, остальные — целым.
+     */
+    fun formatValue(
+        value: Long,
+        unit: ExerciseUnit,
+        timeFormat: TimeFormat = TimeFormat.MINUTES_SECONDS
+    ): String = when (unit) {
         ExerciseUnit.KILOMETERS -> formatKilometers(value)
+        ExerciseUnit.TIME -> TimeFormatUtils.formatTimeToken(value, timeFormat)
         else -> value.toString()
     }
 
-    private fun formatKilometers(tenths: Int): String =
-        if (tenths % 10 == 0) {
-            (tenths / 10).toString()
+    private fun formatKilometers(tenths: Long): String =
+        if (tenths % 10L == 0L) {
+            (tenths / 10L).toString()
         } else {
             (tenths / 10.0).toString()
         }
