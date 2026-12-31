@@ -3,10 +3,13 @@ package com.example.fitlog.data.local.dao
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.example.fitlog.data.local.entity.EntryEntity
 import com.example.fitlog.data.local.entity.EntryWithExercise
 import kotlinx.coroutines.flow.Flow
+
+data class ExerciseEntryCount(val exerciseId: Long, val count: Int)
 
 @Dao
 interface EntryDao {
@@ -36,6 +39,30 @@ interface EntryDao {
 
     @Query("SELECT * FROM entries ORDER BY dayEpochDay, id")
     suspend fun getAll(): List<EntryEntity>
+
+    @Query(
+        "SELECT exerciseId, COUNT(*) AS count FROM entries " +
+            "WHERE exerciseId IS NOT NULL GROUP BY exerciseId"
+    )
+    fun observeEntryCounts(): Flow<List<ExerciseEntryCount>>
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM entries " +
+            "WHERE dayEpochDay = :dayEpochDay AND exerciseId = :exerciseId)"
+    )
+    suspend fun existsForDayAndExercise(dayEpochDay: Long, exerciseId: Long): Boolean
+
+    /**
+     * Атомарно добавляет запись, только если за этот день по упражнению
+     * ещё нет ни одной записи. Защищает автозаполнение от дублей.
+     */
+    @Transaction
+    suspend fun insertIfAbsentForDay(entry: EntryEntity): Boolean {
+        val exerciseId = entry.exerciseId ?: return false
+        if (existsForDayAndExercise(entry.dayEpochDay, exerciseId)) return false
+        insert(entry)
+        return true
+    }
 
     @Query("SELECT MAX(dayEpochDay) FROM entries")
     suspend fun maxDayEpochDay(): Long?

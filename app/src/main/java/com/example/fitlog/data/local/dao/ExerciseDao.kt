@@ -26,6 +26,10 @@ interface ExerciseDao {
     @Query("SELECT COUNT(*) FROM exercises")
     suspend fun count(): Int
 
+    /** Сколько записей истории уже ссылается на упражнение. */
+    @Query("SELECT COUNT(*) FROM entries WHERE exerciseId = :exerciseId")
+    suspend fun countByExerciseId(exerciseId: Long): Int
+
     @Insert
     suspend fun insertExercises(exercises: List<ExerciseEntity>)
 

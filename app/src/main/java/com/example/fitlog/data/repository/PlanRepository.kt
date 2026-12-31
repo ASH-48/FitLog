@@ -164,7 +164,7 @@ class PlanRepository(
                 val existingIds = database.entryDao()
                     .getForDay(epochDay)
                     .mapNotNull { it.exerciseId }
-                    .toSet()
+                    .toMutableSet()
 
                 for (planned in dayPlan) {
                     if (
@@ -177,7 +177,9 @@ class PlanRepository(
                     val totalPlan = planned.reps
 
                     database.dayDao().insertIfMissing(DayEntity(epochDay = epochDay))
-                    database.entryDao().insert(
+                    // Проверка (dayEpochDay, exerciseId) и вставка атомарны внутри
+                    // транзакции: повторный/параллельный запуск не создаст дубль 0/План.
+                    val inserted = database.entryDao().insertIfAbsentForDay(
                         EntryEntity(
                             dayEpochDay = epochDay,
                             exerciseId = planned.exerciseId,
@@ -186,6 +188,7 @@ class PlanRepository(
                             planned = totalPlan
                         )
                     )
+                    if (inserted) existingIds.add(planned.exerciseId)
                 }
             }
         }

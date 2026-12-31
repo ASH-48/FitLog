@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.example.fitlog.domain.model.Exercise
 import com.example.fitlog.domain.model.ExerciseUnit
 import com.example.fitlog.domain.model.TimeFormat
+import com.example.fitlog.domain.model.isExerciseUnitLocked
 import com.example.fitlog.ui.common.DropdownField
 
 private data class ExerciseEditorTarget(val exercise: Exercise? = null)
@@ -82,11 +83,18 @@ fun ExercisesScreen(viewModel: PlansViewModel, onBack: () -> Unit) {
     }
 
     editorTarget?.let { target ->
+        val unitLocked = target.exercise?.let { exercise ->
+            isExerciseUnitLocked(
+                exerciseId = exercise.id,
+                entryCount = state.exerciseEntryCounts[exercise.id] ?: 0
+            )
+        } == true
         ExerciseEditorDialog(
             exercise = target.exercise,
             aliases = target.exercise
                 ?.let { state.aliasesByExercise[it.id] }
                 .orEmpty(),
+            unitLocked = unitLocked,
             onDismiss = { editorTarget = null },
             onSave = { name, aliases, unit, timeFormat ->
                 viewModel.saveExercise(target.exercise?.id, name, aliases, unit, timeFormat)
@@ -152,6 +160,7 @@ private fun ExerciseManageRow(
 private fun ExerciseEditorDialog(
     exercise: Exercise?,
     aliases: List<String>,
+    unitLocked: Boolean,
     onDismiss: () -> Unit,
     onSave: (name: String, aliases: String, unit: ExerciseUnit, timeFormat: TimeFormat) -> Unit,
     onArchivedChange: ((Boolean) -> Unit)? = null
@@ -186,8 +195,16 @@ private fun ExerciseEditorDialog(
                     label = "Единица измерения",
                     selected = unit,
                     options = ExerciseUnit.values().map { it to it.title },
-                    onSelect = { unit = it }
+                    onSelect = { if (!unitLocked) unit = it },
+                    enabled = !unitLocked
                 )
+                if (unitLocked) {
+                    Text(
+                        text = "Единицу нельзя изменить: по упражнению уже есть записи",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 if (unit == ExerciseUnit.TIME) {
                     Text("Точность времени", style = MaterialTheme.typography.labelLarge)
                     DropdownField(

@@ -15,6 +15,7 @@ import com.example.fitlog.domain.model.Exercise
 import com.example.fitlog.domain.model.ExerciseCatalog
 import com.example.fitlog.domain.model.ExerciseUnit
 import com.example.fitlog.domain.model.TimeFormat
+import com.example.fitlog.domain.model.resolveExerciseUnitForSave
 import com.example.fitlog.domain.parser.ParseResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -40,6 +41,12 @@ class WorkoutRepository(private val database: AppDatabase) {
     val aliasesByExercise: Flow<Map<Long, List<String>>> =
         database.exerciseDao().observeAliases().map { aliases ->
             aliases.groupBy({ it.exerciseId }, { it.alias })
+        }
+
+    /** Число записей истории по упражнениям: id -> count. */
+    val entryCountsByExercise: Flow<Map<Long, Int>> =
+        database.entryDao().observeEntryCounts().map { rows ->
+            rows.associate { it.exerciseId to it.count }
         }
 
     /** Создаёт (id == null) или обновляет упражнение и его алиасы. */
@@ -73,7 +80,12 @@ class WorkoutRepository(private val database: AppDatabase) {
                 )
             } else {
                 val existing = dao.getById(existingId) ?: return@withTransaction
-                existing.copy(name = trimmedName, unit = unit, timeFormat = timeFormat)
+                val hasEntries = dao.countByExerciseId(existingId) > 0
+                existing.copy(
+                    name = trimmedName,
+                    unit = resolveExerciseUnitForSave(existing.unit, unit, hasEntries),
+                    timeFormat = timeFormat
+                )
             }
 
             // Важно: создание через @Insert, редактирование строго через @Update.

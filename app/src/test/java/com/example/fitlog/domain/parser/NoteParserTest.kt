@@ -19,7 +19,7 @@ class NoteParserTest {
 
     @Test
     fun `parses date and entry`() {
-        val result = NoteParser(catalog).parse(
+        val result = NoteParser(catalog, startYear = 2025).parse(
             """
             26.12
             60/60 биц
@@ -38,7 +38,7 @@ class NoteParserTest {
 
     @Test
     fun `year rolls over when month decreases`() {
-        val result = NoteParser(catalog).parse(
+        val result = NoteParser(catalog, startYear = 2025).parse(
             """
             31.12
             10
@@ -55,7 +55,7 @@ class NoteParserTest {
 
     @Test
     fun `single number has no plan`() {
-        val entry = NoteParser(catalog).parse(
+        val entry = NoteParser(catalog, startYear = 2025).parse(
             """
             26.12
             20
@@ -68,7 +68,7 @@ class NoteParserTest {
 
     @Test
     fun `slash without done means zero done`() {
-        val entry = NoteParser(catalog).parse(
+        val entry = NoteParser(catalog, startYear = 2025).parse(
             """
             26.12
             /60
@@ -81,7 +81,7 @@ class NoteParserTest {
 
     @Test
     fun `brackets become debt applied`() {
-        val entry = NoteParser(catalog).parse(
+        val entry = NoteParser(catalog, startYear = 2025).parse(
             """
             26.12
             80/40 (20)(20)
@@ -95,7 +95,7 @@ class NoteParserTest {
 
     @Test
     fun `aliases map to exercises`() {
-        val result = NoteParser(catalog).parse(
+        val result = NoteParser(catalog, startYear = 2025).parse(
             """
             26.12
             10т
@@ -115,7 +115,7 @@ class NoteParserTest {
 
     @Test
     fun `default exercise changes on June fifth`() {
-        val before = NoteParser(catalog).parse(
+        val before = NoteParser(catalog, startYear = 2025).parse(
             """
             04.06
             10
@@ -124,7 +124,7 @@ class NoteParserTest {
         assertEquals(1L, before.exerciseId)
         assertTrue(before.usedDefaultExercise)
 
-        val after = NoteParser(catalog).parse(
+        val after = NoteParser(catalog, startYear = 2025).parse(
             """
             05.06
             10
@@ -136,7 +136,7 @@ class NoteParserTest {
 
     @Test
     fun `day only date reuses previous month and is marked ambiguous`() {
-        val result = NoteParser(catalog).parse(
+        val result = NoteParser(catalog, startYear = 2025).parse(
             """
             03.01
             10
@@ -153,7 +153,7 @@ class NoteParserTest {
 
     @Test
     fun `status markers belong to the whole day`() {
-        val result = NoteParser(catalog).parse(
+        val result = NoteParser(catalog, startYear = 2025).parse(
             """
             27.12 ✅
             45/60 биц
@@ -172,7 +172,7 @@ class NoteParserTest {
 
     @Test
     fun `range creates stub days with note`() {
-        val result = NoteParser(catalog).parse(
+        val result = NoteParser(catalog, startYear = 2025).parse(
             """
             10-15.06 сборы
             """.trimIndent()
@@ -188,7 +188,7 @@ class NoteParserTest {
 
     @Test
     fun `note without digits attaches to current day`() {
-        val result = NoteParser(catalog).parse(
+        val result = NoteParser(catalog, startYear = 2025).parse(
             """
             26.12
             Очень много
@@ -200,7 +200,7 @@ class NoteParserTest {
 
     @Test
     fun `note after range attaches to last day of range`() {
-        val result = NoteParser(catalog).parse(
+        val result = NoteParser(catalog, startYear = 2025).parse(
             """
             10-15.06 сборы
             Очень много
@@ -214,7 +214,7 @@ class NoteParserTest {
 
     @Test
     fun `unrecognized line is reported`() {
-        val result = NoteParser(catalog).parse(
+        val result = NoteParser(catalog, startYear = 2025).parse(
             """
             26.12
             20 хз
@@ -227,7 +227,7 @@ class NoteParserTest {
 
     @Test
     fun `date only creates stub day`() {
-        val result = NoteParser(catalog).parse("06.03")
+        val result = NoteParser(catalog, startYear = 2025).parse("06.03")
 
         val day = result.days.single()
         assertEquals(LocalDate.of(2025, 3, 6), day.date)
@@ -236,7 +236,7 @@ class NoteParserTest {
 
     @Test
     fun `repeated date merges entries`() {
-        val result = NoteParser(catalog).parse(
+        val result = NoteParser(catalog, startYear = 2025).parse(
             """
             26.12
             60/60
@@ -251,7 +251,7 @@ class NoteParserTest {
 
     @Test
     fun `zero width characters are normalized`() {
-        val result = NoteParser(catalog).parse(
+        val result = NoteParser(catalog, startYear = 2025).parse(
             "\u200E26.12\n\u200E60/60 биц"
         )
 
@@ -262,7 +262,7 @@ class NoteParserTest {
 
     @Test
     fun `parser stops at thinking marker`() {
-        val result = NoteParser(catalog).parse(
+        val result = NoteParser(catalog, startYear = 2025).parse(
             """
             26.12
             20
@@ -279,7 +279,7 @@ class NoteParserTest {
 
     @Test
     fun `year rollover is not reset by later dates`() {
-        val result = NoteParser(catalog).parse(
+        val result = NoteParser(catalog, startYear = 2025).parse(
             """
             31.12
             10
@@ -305,7 +305,7 @@ class NoteParserTest {
 
     @Test
     fun `kilometers accept decimal values`() {
-        val result = NoteParser(catalog).parse(
+        val result = NoteParser(catalog, startYear = 2025).parse(
             """
             26.12
             2.5 бег
@@ -322,14 +322,14 @@ class NoteParserTest {
 
     @Test
     fun `decimal is rejected for reps`() {
-        val result = NoteParser(catalog).parse("26.12\n2.5 биц")
+        val result = NoteParser(catalog, startYear = 2025).parse("26.12\n2.5 биц")
 
         assertEquals(1, result.unrecognizedLines.size)
     }
 
     @Test
     fun `exercise name works as alias`() {
-        val entry = NoteParser(catalog).parse("26.12\n30 Планка")
+        val entry = NoteParser(catalog, startYear = 2025).parse("26.12\n30 Планка")
             .days.single().entries.single()
 
         assertEquals(8L, entry.exerciseId)
@@ -338,7 +338,7 @@ class NoteParserTest {
 
     @Test
     fun `time entry parses minutes seconds and millis`() {
-        val entries = NoteParser(catalog).parse("26.12\n01:30.250 Планка")
+        val entries = NoteParser(catalog, startYear = 2025).parse("26.12\n01:30.250 Планка")
             .days.single().entries
         val entry = entries.single()
 
@@ -350,7 +350,7 @@ class NoteParserTest {
 
     @Test
     fun `time entry with plan and debt brackets`() {
-        val entry = NoteParser(catalog).parse("26.12\n01:30/02:00(00:10) Планка")
+        val entry = NoteParser(catalog, startYear = 2025).parse("26.12\n01:30/02:00(00:10) Планка")
             .days.single().entries.single()
 
         assertEquals(90_000L, entry.done)
@@ -359,8 +359,56 @@ class NoteParserTest {
     }
 
     @Test
+    fun `default start year follows current date at new year boundary`() {
+        val result = NoteParser(catalog, today = LocalDate.of(2026, 12, 31)).parse(
+            """
+            31.12
+            10
+            01.01
+            20
+            """.trimIndent()
+        )
+
+        assertEquals(
+            listOf(LocalDate.of(2026, 12, 31), LocalDate.of(2027, 1, 1)),
+            result.days.map { it.date }
+        )
+    }
+
+    @Test
+    fun `default start year on january first resolves december to previous year`() {
+        val result = NoteParser(catalog, today = LocalDate.of(2027, 1, 1)).parse(
+            """
+            31.12
+            10
+            01.01
+            20
+            """.trimIndent()
+        )
+
+        assertEquals(
+            listOf(LocalDate.of(2026, 12, 31), LocalDate.of(2027, 1, 1)),
+            result.days.map { it.date }
+        )
+    }
+
+    @Test
+    fun `default start year picks closest year for a fresh note`() {
+        val result = NoteParser(catalog, today = LocalDate.of(2026, 12, 31)).parse("01.01\n10")
+
+        assertEquals(LocalDate.of(2027, 1, 1), result.days.single().date)
+    }
+
+    @Test
+    fun `default start year uses current year in the middle of the year`() {
+        val result = NoteParser(catalog, today = LocalDate.of(2026, 6, 15)).parse("14.06\n10")
+
+        assertEquals(LocalDate.of(2026, 6, 14), result.days.single().date)
+    }
+
+    @Test
     fun `invalid date is reported and does not crash`() {
-        val result = NoteParser(catalog).parse("31.13")
+        val result = NoteParser(catalog, startYear = 2025).parse("31.13")
 
         assertTrue(result.days.isEmpty())
         assertEquals(1, result.unrecognizedLines.size)
@@ -370,7 +418,7 @@ class NoteParserTest {
     fun `parses real training diary from notes`() {
         val resource = javaClass.classLoader?.getResource("training_notes.txt")
         Assume.assumeNotNull(resource)
-        val result = NoteParser(catalog).parse(resource!!.readText())
+        val result = NoteParser(catalog, startYear = 2025).parse(resource!!.readText())
 
         assertTrue("unrecognized: ${result.unrecognizedLines}", result.unrecognizedLines.isEmpty())
         assertEquals(LocalDate.of(2025, 12, 26), result.days.first().date)

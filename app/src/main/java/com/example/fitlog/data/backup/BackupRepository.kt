@@ -26,6 +26,121 @@ data class RestoreStats(
     val planRules: Int
 )
 
+/** Данные бэкапа, уже проверенные и готовые к записи в Room одной транзакцией. */
+internal data class RestoredBackup(
+    val exercises: List<ExerciseEntity>,
+    val aliases: List<AliasEntity>,
+    val days: List<DayEntity>,
+    val entries: List<EntryEntity>,
+    val planRules: List<PlanRuleEntity>,
+    val planWeekDays: List<PlanWeekDayEntity>,
+    val scheduleMode: ScheduleMode?
+)
+
+/**
+ * Проверяет ссылочную целостность JSON-копии и преобразует её в сущности Room.
+ *
+ * Упражнения сохраняют точные `id`, поэтому `entries.exerciseId`,
+ * `aliases.exerciseId` и `plan_rules.exerciseId` продолжают указывать на свои
+ * упражнения и не превращаются в «Без упражнения». Ссылки на отсутствующие
+ * упражнения отклоняются до удаления текущих данных.
+ */
+internal fun prepareBackupRestore(backup: BackupFile): RestoredBackup {
+    val exerciseIds = backup.exercises.map { it.id }.toSet()
+    require(exerciseIds.size == backup.exercises.size) {
+        "В резервной копии повторяются id упражнений"
+    }
+    val dayIds = backup.days.map { it.epochDay }.toSet()
+    require(dayIds.size == backup.days.size) {
+        "В резервной копии повторяются дни"
+    }
+    val aliasKeys = backup.aliases.map { it.alias }
+    require(aliasKeys.size == aliasKeys.toSet().size) {
+        "В резервной копии повторяются алиасы"
+    }
+
+    fun requireExercise(exerciseId: Long, context: String) {
+        require(exerciseId in exerciseIds) {
+            "В резервной копии нет упражнения id=$exerciseId ($context)"
+        }
+    }
+
+    backup.aliases.forEach { requireExercise(it.exerciseId, "алиас «${it.alias}»") }
+    backup.planRules.forEach { rule ->
+        requireExercise(rule.exerciseId, "правило ${rule.scope}/${rule.dayOfWeek}")
+    }
+    backup.entries.forEach { entry ->
+        require(entry.dayEpochDay in dayIds) {
+            "В резервной копии нет дня ${entry.dayEpochDay} для записи ${entry.id}"
+        }
+        entry.exerciseId?.let { requireExercise(it, "запись ${entry.id}") }
+    }
+
+    val oldUnits = backup.exercises.associate { it.id to it.unit }
+    fun multiplierFor(exerciseId: Long?): Long =
+        exerciseId?.let { oldUnits[it] }?.let { TimeMigration.multiplierFor(it) } ?: 1L
+
+    return RestoredBackup(
+        exercises = backup.exercises.map { item ->
+            val unit = TimeMigration.unitFor(item.unit)
+            val timeFormat = when {
+                item.unit == "SECONDS" || item.unit == "MINUTES" ->
+                    TimeMigration.timeFormatFor(item.unit) ?: TimeFormat.MINUTES_SECONDS
+
+                else -> runCatching { TimeFormat.valueOf(item.timeFormat) }
+                    .getOrDefault(TimeFormat.MINUTES_SECONDS)
+            }
+            ExerciseEntity(
+                id = item.id,
+                name = item.name,
+                defaultFromEpochDay = item.defaultFromEpochDay,
+                defaultBefore = item.defaultBefore,
+                sortOrder = item.sortOrder,
+                unit = unit,
+                isArchived = item.isArchived,
+                timeFormat = timeFormat
+            )
+        },
+        aliases = backup.aliases.map { AliasEntity(it.alias, it.exerciseId) },
+        days = backup.days.map {
+            DayEntity(
+                epochDay = it.epochDay,
+                note = it.note,
+                status = runCatching { DayStatus.valueOf(it.status) }
+                    .getOrDefault(DayStatus.NONE),
+                isManualStatus = it.isManualStatus,
+                ambiguousDate = it.ambiguousDate
+            )
+        },
+        entries = backup.entries.map { item ->
+            val multiplier = multiplierFor(item.exerciseId)
+            EntryEntity(
+                id = item.id,
+                dayEpochDay = item.dayEpochDay,
+                exerciseId = item.exerciseId,
+                rawLine = item.rawLine,
+                done = TimeMigration.scaleValue(item.done, multiplier),
+                planned = TimeMigration.scaleValue(item.planned, multiplier),
+                debtApplied = item.debtApplied.map { it * multiplier },
+                note = item.note,
+                needsReview = item.needsReview
+            )
+        },
+        planRules = backup.planRules.map { item ->
+            PlanRuleEntity(
+                scope = item.scope,
+                dayOfWeek = item.dayOfWeek,
+                exerciseId = item.exerciseId,
+                reps = item.reps * multiplierFor(item.exerciseId)
+            )
+        },
+        planWeekDays = backup.planWeekDays.map {
+            PlanWeekDayEntity(it.dayOfWeek, it.isRestDay)
+        },
+        scheduleMode = runCatching { ScheduleMode.valueOf(backup.scheduleMode) }.getOrNull()
+    )
+}
+
 class BackupRepository(
     private val database: AppDatabase,
     private val settingsRepository: SettingsRepository
@@ -120,10 +235,7 @@ class BackupRepository(
         require(backup.version == 1) {
             "Неподдерживаемая версия резервной копии: ${backup.version}"
         }
-
-        val oldUnits = backup.exercises.associate { it.id to it.unit }
-        fun multiplierFor(exerciseId: Long?): Long =
-            exerciseId?.let { oldUnits[it] }?.let { TimeMigration.multiplierFor(it) } ?: 1L
+        val restored = prepareBackupRestore(backup)
 
         database.withTransaction {
             val exerciseDao = database.exerciseDao()
@@ -138,79 +250,16 @@ class BackupRepository(
             exerciseDao.deleteAllAliases()
             exerciseDao.deleteAllExercises()
 
-            exerciseDao.insertExercises(
-                backup.exercises.map { item ->
-                    val unit = TimeMigration.unitFor(item.unit)
-                    val timeFormat = when {
-                        item.unit == "SECONDS" || item.unit == "MINUTES" ->
-                            TimeMigration.timeFormatFor(item.unit) ?: TimeFormat.MINUTES_SECONDS
-
-                        else -> runCatching { TimeFormat.valueOf(item.timeFormat) }
-                            .getOrDefault(TimeFormat.MINUTES_SECONDS)
-                    }
-                    ExerciseEntity(
-                        id = item.id,
-                        name = item.name,
-                        defaultFromEpochDay = item.defaultFromEpochDay,
-                        defaultBefore = item.defaultBefore,
-                        sortOrder = item.sortOrder,
-                        unit = unit,
-                        isArchived = item.isArchived,
-                        timeFormat = timeFormat
-                    )
-                }
-            )
-            exerciseDao.insertAliases(
-                backup.aliases.map { AliasEntity(it.alias, it.exerciseId) }
-            )
-            dayDao.insertAll(
-                backup.days.map {
-                    DayEntity(
-                        epochDay = it.epochDay,
-                        note = it.note,
-                        status = runCatching { DayStatus.valueOf(it.status) }
-                            .getOrDefault(DayStatus.NONE),
-                        isManualStatus = it.isManualStatus,
-                        ambiguousDate = it.ambiguousDate
-                    )
-                }
-            )
-            entryDao.insertAll(
-                backup.entries.map { item ->
-                    val multiplier = multiplierFor(item.exerciseId)
-                    EntryEntity(
-                        id = item.id,
-                        dayEpochDay = item.dayEpochDay,
-                        exerciseId = item.exerciseId,
-                        rawLine = item.rawLine,
-                        done = TimeMigration.scaleValue(item.done, multiplier),
-                        planned = TimeMigration.scaleValue(item.planned, multiplier),
-                        debtApplied = item.debtApplied.map { it * multiplier },
-                        note = item.note,
-                        needsReview = item.needsReview
-                    )
-                }
-            )
-            planDao.insertRules(
-                backup.planRules.map { item ->
-                    PlanRuleEntity(
-                        scope = item.scope,
-                        dayOfWeek = item.dayOfWeek,
-                        exerciseId = item.exerciseId,
-                        reps = item.reps * multiplierFor(item.exerciseId)
-                    )
-                }
-            )
-            planDao.insertWeekDays(
-                backup.planWeekDays.map {
-                    PlanWeekDayEntity(it.dayOfWeek, it.isRestDay)
-                }
-            )
+            // Упражнения вставляются с точными id из копии до записей-ссылок.
+            exerciseDao.insertExercises(restored.exercises)
+            exerciseDao.insertAliases(restored.aliases)
+            dayDao.insertAll(restored.days)
+            entryDao.insertAll(restored.entries)
+            planDao.insertRules(restored.planRules)
+            planDao.insertWeekDays(restored.planWeekDays)
         }
 
-        runCatching { ScheduleMode.valueOf(backup.scheduleMode) }
-            .getOrNull()
-            ?.let { settingsRepository.setScheduleMode(it) }
+        restored.scheduleMode?.let { settingsRepository.setScheduleMode(it) }
 
         return RestoreStats(
             exercises = backup.exercises.size,

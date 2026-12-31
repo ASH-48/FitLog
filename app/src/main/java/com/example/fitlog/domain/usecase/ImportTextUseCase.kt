@@ -11,8 +11,8 @@ import com.example.fitlog.domain.parser.ParseResult
  */
 class ImportTextUseCase(
     private val catalogProvider: suspend () -> ExerciseCatalog,
-    private val startYear: Int = NoteParser.DEFAULT_START_YEAR
+    private val startYear: Int? = null
 ) {
     suspend operator fun invoke(text: String): ParseResult =
-        NoteParser(catalogProvider(), startYear).parse(text)
+        NoteParser(catalogProvider(), startYear = startYear).parse(text)
 }

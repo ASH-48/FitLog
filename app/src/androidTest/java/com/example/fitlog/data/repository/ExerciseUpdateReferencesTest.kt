@@ -93,6 +93,62 @@ class ExerciseUpdateReferencesTest {
     }
 
     @Test
+    fun editingUnitWithHistoryKeepsUnitButAllowsNameAndTimeFormat() = runBlocking {
+        repository.saveExercise(
+            id = null,
+            name = "Планка",
+            aliasesText = "пл",
+            unit = ExerciseUnit.TIME,
+            timeFormat = TimeFormat.MINUTES_SECONDS
+        )
+        val exerciseId = db.exerciseDao().getExercises().single().id
+        repository.addEntry(
+            epochDay = 20_000L,
+            exerciseId = exerciseId,
+            rawLine = "60000/120000",
+            done = 60_000L,
+            planned = 120_000L
+        )
+
+        repository.saveExercise(
+            id = exerciseId,
+            name = "Планка новая",
+            aliasesText = "пл",
+            unit = ExerciseUnit.REPS,
+            timeFormat = TimeFormat.WITH_MILLIS
+        )
+
+        val updated = db.exerciseDao().getById(exerciseId)!!
+        assertEquals(ExerciseUnit.TIME, updated.unit)
+        assertEquals("Планка новая", updated.name)
+        assertEquals(TimeFormat.WITH_MILLIS, updated.timeFormat)
+        assertEquals(1, db.exerciseDao().countByExerciseId(exerciseId))
+        assertEquals(60_000L, db.entryDao().getAll().single().done)
+    }
+
+    @Test
+    fun editingUnitWithoutHistoryAllowsUnitChange() = runBlocking {
+        repository.saveExercise(
+            id = null,
+            name = "Бег",
+            aliasesText = "бег",
+            unit = ExerciseUnit.REPS
+        )
+        val exerciseId = db.exerciseDao().getExercises().single().id
+        repository.saveExercise(
+            id = exerciseId,
+            name = "Бег",
+            aliasesText = "бег",
+            unit = ExerciseUnit.KILOMETERS,
+            timeFormat = TimeFormat.MINUTES_SECONDS
+        )
+
+        val updated = db.exerciseDao().getById(exerciseId)!!
+        assertEquals(ExerciseUnit.KILOMETERS, updated.unit)
+        assertEquals(0, db.exerciseDao().countByExerciseId(exerciseId))
+    }
+
+    @Test
     fun submittingExistingExerciseTwiceKeepsAliasesWithoutReplace() = runBlocking {
         repository.saveExercise(
             id = null,

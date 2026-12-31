@@ -456,6 +456,35 @@ class CalculateDebtUseCaseTest {
     }
 
     @Test
+    fun `weekly mode keeps new year week together`() {
+        val monday = LocalDate.of(2026, 12, 28)
+        val thursday = LocalDate.of(2026, 12, 31)
+        val friday = LocalDate.of(2027, 1, 1)
+        val sunday = LocalDate.of(2027, 1, 3)
+        val nextMonday = LocalDate.of(2027, 1, 4)
+        val entries = listOf(
+            entry(1, monday.toEpochDay(), done = 0, planned = 30),
+            entry(2, friday.toEpochDay(), done = 10, planned = null)
+        )
+
+        // 28.12.2026 - 03.01.2027 — одна календарная неделя.
+        val onDec31 = useCase(entries, DebtMode.WEEKLY, until = thursday)
+        assertEquals(30L, onDec31.byExercise[1])
+
+        val onJan1 = useCase(entries, DebtMode.WEEKLY, until = friday)
+        assertEquals(20L, onJan1.byExercise[1])
+        assertEquals(10L, onJan1.appliedByDay[friday.toEpochDay()]?.get(1))
+
+        val onSunday = useCase(entries, DebtMode.WEEKLY, until = sunday)
+        assertEquals(20L, onSunday.byExercise[1])
+        assertEquals(DayStatus.OPEN, onSunday.autoDayStatuses[monday.toEpochDay()])
+
+        // С понедельника 04.01.2027 долг прошлой недели сгорает.
+        val nextWeek = useCase(entries, DebtMode.WEEKLY, until = nextMonday)
+        assertEquals(0L, nextWeek.byExercise[1] ?: 0L)
+    }
+
+    @Test
     fun `weekly status can be closed before sunday`() {
         val monday = LocalDate.of(2026, 1, 5)
         val entries = listOf(

@@ -3,7 +3,9 @@ package com.example.fitlog.domain.usecase
 import com.example.fitlog.domain.model.DayStatus
 import com.example.fitlog.domain.model.DebtMode
 import com.example.fitlog.domain.model.EntryRecord
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 
 /** Минимальные данные записи, нужные для расчёта долга. */
 data class DebtEntry(
@@ -265,8 +267,9 @@ class CalculateDebtUseCase {
         )
     }
 
+    /** Локальный понедельник недели, к которой относится дата (в т.ч. на стыке лет). */
     private fun weekStart(date: LocalDate): LocalDate =
-        date.minusDays((date.dayOfWeek.value - 1).toLong())
+        date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
     private class DeficitNode(
         val entryId: Long,

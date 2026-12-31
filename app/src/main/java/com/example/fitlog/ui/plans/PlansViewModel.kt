@@ -33,6 +33,7 @@ data class PlansUiState(
     val schedule: PlanSchedule = PlanSchedule(),
     val exercises: List<Exercise> = emptyList(),
     val aliasesByExercise: Map<Long, List<String>> = emptyMap(),
+    val exerciseEntryCounts: Map<Long, Int> = emptyMap(),
     val hasUsageAccess: Boolean = false,
     val yesterdayTiktokMinutes: Long = 0,
     val yesterdayTiktokPackages: Set<String> = emptySet(),
@@ -59,18 +60,25 @@ class PlansViewModel(
 
     private val tiktokInfo = MutableStateFlow(TikTokInfo())
 
+    private val exercisesWithCounts = combine(
+        workoutRepository.exercises,
+        workoutRepository.entryCountsByExercise
+    ) { exercises, counts -> exercises to counts }
+
     val uiState: StateFlow<PlansUiState> = combine(
         settingsRepository.settings,
         planRepository.schedule,
-        workoutRepository.exercises,
+        exercisesWithCounts,
         workoutRepository.aliasesByExercise,
         tiktokInfo
-    ) { settings, schedule, exercises, aliases, tiktok ->
+    ) { settings, schedule, exercisesData, aliases, tiktok ->
+        val (exercises, entryCounts) = exercisesData
         PlansUiState(
             settings = settings,
             schedule = schedule,
             exercises = exercises,
             aliasesByExercise = aliases,
+            exerciseEntryCounts = entryCounts,
             hasUsageAccess = tiktok.hasAccess,
             yesterdayTiktokMinutes = tiktok.minutes,
             yesterdayTiktokPackages = tiktok.packages,

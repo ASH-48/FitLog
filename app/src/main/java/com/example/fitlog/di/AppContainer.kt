@@ -7,6 +7,7 @@ import com.example.fitlog.data.repository.NotificationRepository
 import com.example.fitlog.data.repository.PlanRepository
 import com.example.fitlog.data.repository.WorkoutRepository
 import com.example.fitlog.data.settings.SettingsRepository
+import com.example.fitlog.data.settings.StopwatchStore
 import com.example.fitlog.data.update.AppUpdateManager
 import com.example.fitlog.data.usage.ScreenTimeTracker
 import com.example.fitlog.domain.usecase.CalculateDebtUseCase
@@ -37,6 +38,7 @@ class AppContainer(context: Context) {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val settingsRepository = SettingsRepository(appContext)
+    val stopwatchStore = StopwatchStore(appContext)
     val appUpdateManager = AppUpdateManager(appContext)
     val updateNotifier = UpdateNotifier(appContext)
     val checkForUpdatesUseCase = CheckForUpdatesUseCase(

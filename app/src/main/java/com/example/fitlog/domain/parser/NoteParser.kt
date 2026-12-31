@@ -8,13 +8,17 @@ import com.example.fitlog.domain.model.TimeFormatUtils
 import com.example.fitlog.domain.model.normalizeAlias
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 import kotlin.math.roundToLong
 
 /**
  * Построчный парсер тренировочного дневника.
  *
  * Поддерживает:
- *  - даты `DD.MM` (год выводится последовательно, стартуя с [startYear]);
+ *  - даты `DD.MM` (год выводится последовательно; первая дата без явного
+ *    [startYear] получает ближайший к [today] год, затем год растёт при
+ *    переходе месяца назад, например `31.12` -> `01.01`);
  *  - даты без месяца `01` -> берётся месяц предыдущей даты, день помечается ambiguousDate;
  *  - диапазоны `10-15.06 сборы`;
  *  - записи `A/B`, `/B`, `A`, `(10)`, `(20)(20)`, алиасы упражнений;
@@ -25,7 +29,8 @@ import kotlin.math.roundToLong
  */
 class NoteParser(
     private val catalog: ExerciseCatalog,
-    private val startYear: Int = DEFAULT_START_YEAR
+    private val startYear: Int? = null,
+    private val today: LocalDate = LocalDate.now()
 ) {
     private val days = linkedMapOf<LocalDate, MutableDay>()
     private val unrecognized = mutableListOf<UnrecognizedLine>()
@@ -150,11 +155,28 @@ class NoteParser(
     private fun resolveFullDate(day: Int, month: Int): LocalDate? {
         if (month !in 1..12) return null
         val previous = lastDate
-        val year = when {
-            previous == null -> startYear
-            month < previous.monthValue -> previous.year + 1
-            else -> previous.year
-        }
+        if (previous == null) return resolveFirstDate(day, month)
+        val year = if (month < previous.monthValue) previous.year + 1 else previous.year
+        return dateOrNull(year, month, day)
+    }
+
+    /**
+     * Год первой даты без месяца: явный [startYear], если задан, иначе
+     * ближайший к [today] год (важно на стыке лет: 31.12 в январе — прошлый год).
+     */
+    private fun resolveFirstDate(day: Int, month: Int): LocalDate? {
+        val forcedYear = startYear
+        if (forcedYear != null) return dateOrNull(forcedYear, month, day)
+
+        return listOf(today.year - 1, today.year, today.year + 1)
+            .mapNotNull { dateOrNull(it, month, day) }
+            .minWithOrNull(
+                compareBy<LocalDate> { abs(ChronoUnit.DAYS.between(today, it)) }
+                    .thenBy { it.year }
+            )
+    }
+
+    private fun dateOrNull(year: Int, month: Int, day: Int): LocalDate? {
         val yearMonth = YearMonth.of(year, month)
         if (day !in 1..yearMonth.lengthOfMonth()) return null
         return yearMonth.atDay(day)
@@ -336,7 +358,8 @@ class NoteParser(
     }
 
     companion object {
-        const val DEFAULT_START_YEAR = 2025
+        /** Актуальный год для новых заметок (без жёсткой привязки к 2025). */
+        val DEFAULT_START_YEAR: Int get() = LocalDate.now().year
 
         private val FULL_DATE = Regex("""^(\d{1,2})\.(\d{1,2})(?:\s*(✅|⭕))?$""")
         private val DAY_ONLY = Regex("""^(\d{1,2})(?:\s*(✅|⭕))?$""")

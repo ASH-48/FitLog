@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.fitlog.data.repository.PlanRepository
 import com.example.fitlog.data.repository.WorkoutRepository
 import com.example.fitlog.data.settings.SettingsRepository
+import com.example.fitlog.data.settings.StoredStopwatch
+import com.example.fitlog.data.settings.StopwatchStore
 import com.example.fitlog.domain.model.AppSettings
 import com.example.fitlog.domain.model.CompletedEntriesMode
 import com.example.fitlog.domain.model.DebtMode
@@ -97,6 +99,7 @@ data class StopwatchKey(val epochDay: Long, val exerciseId: Long)
 
 data class StopwatchState(
     val startedAtElapsedMillis: Long? = null,
+    val startedAtWallMillis: Long? = null,
     val accumulatedMillis: Long = 0L,
     /** Сколько миллисекунд уже засчитано в прогресс дня. */
     val creditedMillis: Long = 0L
@@ -106,6 +109,36 @@ data class StopwatchState(
     fun elapsedMillis(nowElapsedMillis: Long): Long =
         accumulatedMillis +
             (startedAtElapsedMillis?.let { (nowElapsedMillis - it).coerceAtLeast(0L) } ?: 0L)
+}
+
+private const val STOPWATCH_REBOOT_TOLERANCE_MILLIS = 60_000L
+
+/**
+ * Восстанавливает состояние секундомера после перезапуска процесса.
+ * В обычном случае elapsedRealtime продолжает идти; если устройство
+ * перезагружалось (elapsedRealtime сбросился или расходится со стенными
+ * часами), прошедшее время считается по currentTimeMillis.
+ */
+internal fun restoreStopwatchState(
+    state: StopwatchState,
+    nowElapsedMillis: Long,
+    nowWallMillis: Long
+): StopwatchState {
+    val startElapsed = state.startedAtElapsedMillis ?: return state
+    val elapsedDelta = nowElapsedMillis - startElapsed
+    val wallDelta = state.startedAtWallMillis
+        ?.let { (nowWallMillis - it).coerceAtLeast(0L) }
+    val sameBoot = elapsedDelta >= 0L && (
+        wallDelta == null ||
+            kotlin.math.abs(elapsedDelta - wallDelta) <= STOPWATCH_REBOOT_TOLERANCE_MILLIS
+        )
+    if (sameBoot) return state
+
+    return state.copy(
+        startedAtElapsedMillis = nowElapsedMillis,
+        startedAtWallMillis = nowWallMillis,
+        accumulatedMillis = state.accumulatedMillis + (wallDelta ?: 0L)
+    )
 }
 
 private data class TodayData(
@@ -130,13 +163,14 @@ class TodayViewModel(
     private val settingsRepository: SettingsRepository,
     private val calculateDebt: CalculateDebtUseCase,
     private val usageProvider: TikTokUsageProvider,
-    private val calculatePenalty: CalculateTikTokPenaltyUseCase
+    private val calculatePenalty: CalculateTikTokPenaltyUseCase,
+    private val stopwatchStore: StopwatchStore
 ) : ViewModel() {
 
     private val selectedDate = MutableStateFlow(LocalDate.now())
     private val controls = MutableStateFlow(TodayControls())
 
-    private val _stopwatches = MutableStateFlow<Map<StopwatchKey, StopwatchState>>(emptyMap())
+    private val _stopwatches = MutableStateFlow(loadStopwatches())
     val stopwatches: StateFlow<Map<StopwatchKey, StopwatchState>> = _stopwatches.asStateFlow()
 
     private val dataFlow = combine(
@@ -363,6 +397,7 @@ class TodayViewModel(
     fun toggleStopwatch(epochDay: Long, exerciseId: Long, unit: ExerciseUnit) {
         val key = StopwatchKey(epochDay, exerciseId)
         val now = SystemClock.elapsedRealtime()
+        val nowWall = System.currentTimeMillis()
         val current = _stopwatches.value[key] ?: StopwatchState()
 
         if (current.isRunning) {
@@ -378,9 +413,11 @@ class TodayViewModel(
                 it + (key to current.copy(
                     accumulatedMillis = elapsed,
                     startedAtElapsedMillis = null,
+                    startedAtWallMillis = null,
                     creditedMillis = credited
                 ))
             }
+            persistStopwatches(_stopwatches.value)
 
             if (delta > 0L) {
                 val planned = uiState.value.exercises
@@ -392,14 +429,51 @@ class TodayViewModel(
             }
         } else {
             _stopwatches.update {
-                it + (key to current.copy(startedAtElapsedMillis = now))
+                it + (key to current.copy(
+                    startedAtElapsedMillis = now,
+                    startedAtWallMillis = nowWall
+                ))
             }
+            persistStopwatches(_stopwatches.value)
         }
     }
 
     /** Обнуляет циферблат; уже записанный в БД прогресс не трогается. */
     fun resetStopwatch(epochDay: Long, exerciseId: Long) {
         _stopwatches.update { it - StopwatchKey(epochDay, exerciseId) }
+        persistStopwatches(_stopwatches.value)
+    }
+
+    private fun loadStopwatches(): Map<StopwatchKey, StopwatchState> {
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val nowWall = System.currentTimeMillis()
+        val restored = stopwatchStore.load().associate { stored ->
+            val key = StopwatchKey(stored.dayEpochDay, stored.exerciseId)
+            val state = StopwatchState(
+                startedAtElapsedMillis = stored.startedAtElapsedMillis,
+                startedAtWallMillis = stored.startedAtWallMillis,
+                accumulatedMillis = stored.accumulatedMillis,
+                creditedMillis = stored.creditedMillis
+            )
+            key to restoreStopwatchState(state, nowElapsed, nowWall)
+        }
+        if (restored.isNotEmpty()) persistStopwatches(restored)
+        return restored
+    }
+
+    private fun persistStopwatches(states: Map<StopwatchKey, StopwatchState>) {
+        stopwatchStore.save(
+            states.map { (key, state) ->
+                StoredStopwatch(
+                    dayEpochDay = key.epochDay,
+                    exerciseId = key.exerciseId,
+                    startedAtElapsedMillis = state.startedAtElapsedMillis,
+                    startedAtWallMillis = state.startedAtWallMillis,
+                    accumulatedMillis = state.accumulatedMillis,
+                    creditedMillis = state.creditedMillis
+                )
+            }
+        )
     }
 
     private fun buildState(data: TodayData, controls: TodayControls): TodayUiState {

@@ -91,7 +91,7 @@ class NoteTextExporterTest {
             exercises,
             listOf("биц" to 1L, "бег" to 7L)
         )
-        val parsed = NoteParser(catalog).parse(export())
+        val parsed = NoteParser(catalog, startYear = 2025).parse(export())
         val parsedDay = parsed.days.single()
 
         assertEquals(date, parsedDay.date)
@@ -128,7 +128,7 @@ class NoteTextExporterTest {
             exercises + millisExercise,
             listOf("биц" to 1L, "бег" to 7L)
         )
-        val parsed = NoteParser(catalog).parse(text)
+        val parsed = NoteParser(catalog, startYear = 2025).parse(text)
             .days.single().entries.single()
         assertEquals(90_250L, parsed.done)
         assertEquals(120_000L, parsed.planned)

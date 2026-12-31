@@ -93,7 +93,8 @@ fun FitLogApp(container: AppContainer) {
             settingsRepository = container.settingsRepository,
             calculateDebt = container.calculateDebtUseCase,
             usageProvider = container.screenTimeTracker,
-            calculatePenalty = container.calculateTikTokPenaltyUseCase
+            calculatePenalty = container.calculateTikTokPenaltyUseCase,
+            stopwatchStore = container.stopwatchStore
         )
     }
 
