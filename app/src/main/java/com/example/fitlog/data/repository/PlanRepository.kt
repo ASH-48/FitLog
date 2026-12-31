@@ -58,20 +58,24 @@ class PlanRepository(
     )
 
     suspend fun setRestDay(dayOfWeek: DayOfWeek, isRestDay: Boolean) {
-        database.planDao().upsertWeekDay(
-            PlanWeekDayEntity(dayOfWeek = dayOfWeek.value, isRestDay = isRestDay)
-        )
+        val day = PlanWeekDayEntity(dayOfWeek = dayOfWeek.value, isRestDay = isRestDay)
+        database.withTransaction {
+            val dao = database.planDao()
+            if (dao.updateWeekDay(day) == 0) dao.insertWeekDayIfMissing(day)
+        }
     }
 
     suspend fun upsertRule(scope: String, dayOfWeek: Int, exerciseId: Long, reps: Long) {
-        database.planDao().upsertRule(
-            PlanRuleEntity(
-                scope = scope,
-                dayOfWeek = dayOfWeek,
-                exerciseId = exerciseId,
-                reps = reps
-            )
+        val rule = PlanRuleEntity(
+            scope = scope,
+            dayOfWeek = dayOfWeek,
+            exerciseId = exerciseId,
+            reps = reps
         )
+        database.withTransaction {
+            val dao = database.planDao()
+            if (dao.updateRule(rule) == 0) dao.insertRuleIfMissing(rule)
+        }
     }
 
     suspend fun deleteRule(scope: String, dayOfWeek: Int, exerciseId: Long) {

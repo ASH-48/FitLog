@@ -61,7 +61,9 @@ class WorkoutRepository(private val database: AppDatabase) {
 
         database.withTransaction {
             val dao = database.exerciseDao()
-            val entity = if (id == null) {
+            val existingId = id?.takeIf { it > 0L }
+            val isNew = existingId == null
+            val entity = if (existingId == null) {
                 ExerciseEntity(
                     id = (dao.maxId() ?: 0L) + 1,
                     name = trimmedName,
@@ -70,13 +72,22 @@ class WorkoutRepository(private val database: AppDatabase) {
                     timeFormat = timeFormat
                 )
             } else {
-                val existing = dao.getById(id) ?: return@withTransaction
+                val existing = dao.getById(existingId) ?: return@withTransaction
                 existing.copy(name = trimmedName, unit = unit, timeFormat = timeFormat)
             }
 
-            dao.insertExercise(entity)
+            // Важно: создание через @Insert, редактирование строго через @Update.
+            // INSERT OR REPLACE удалил бы строку и обнулил entries.exerciseId
+            // через ForeignKey.SET_NULL, а также удалил бы алиасы по CASCADE.
+            if (isNew) {
+                dao.insertExercise(entity)
+            } else {
+                dao.updateExercise(entity)
+            }
+
             dao.deleteAliasesForExercise(entity.id)
             if (aliases.isNotEmpty()) {
+                dao.deleteAliasesByKeys(aliases)
                 dao.insertAliases(aliases.map { alias -> AliasEntity(alias, entity.id) })
             }
         }
@@ -269,15 +280,18 @@ class WorkoutRepository(private val database: AppDatabase) {
             }
             val isManualStatus = explicitStatus || existing?.isManualStatus == true
 
-            database.dayDao().upsert(
-                DayEntity(
-                    epochDay = epochDay,
-                    note = mergeNotes(existing?.note, parsedDay.note),
-                    status = manualStatus,
-                    isManualStatus = isManualStatus,
-                    ambiguousDate = (existing?.ambiguousDate == true) || parsedDay.ambiguousDate
-                )
+            val dayEntity = DayEntity(
+                epochDay = epochDay,
+                note = mergeNotes(existing?.note, parsedDay.note),
+                status = manualStatus,
+                isManualStatus = isManualStatus,
+                ambiguousDate = (existing?.ambiguousDate == true) || parsedDay.ambiguousDate
             )
+            // Обновляем день на месте (@Update), чтобы не удалить его и не
+            // снести записи entries каскадом ForeignKey.CASCADE.
+            if (database.dayDao().update(dayEntity) == 0) {
+                database.dayDao().insertIfMissing(dayEntity)
+            }
             daysTouched++
 
             val entries = parsedDay.entries.mapNotNull { parsedEntry ->

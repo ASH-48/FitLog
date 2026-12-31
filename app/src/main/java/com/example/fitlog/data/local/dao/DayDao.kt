@@ -4,7 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import androidx.room.Upsert
+import androidx.room.Update
 import com.example.fitlog.data.local.entity.DayEntity
 import com.example.fitlog.domain.model.DayStatus
 import kotlinx.coroutines.flow.Flow
@@ -21,15 +21,16 @@ interface DayDao {
     @Query("SELECT * FROM days ORDER BY epochDay")
     suspend fun getAll(): List<DayEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert
     suspend fun insertAll(days: List<DayEntity>)
 
     /** Не перезаписывает заметку/статус уже существующего дня. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfMissing(day: DayEntity)
 
-    @Upsert
-    suspend fun upsert(day: DayEntity)
+    /** Возвращает число обновлённых строк: 0 — дня ещё нет. */
+    @Update
+    suspend fun update(day: DayEntity): Int
 
     @Query("UPDATE days SET status = :status, isManualStatus = :isManualStatus WHERE epochDay = :epochDay")
     suspend fun updateStatus(epochDay: Long, status: DayStatus, isManualStatus: Boolean)
