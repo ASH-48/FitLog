@@ -22,12 +22,16 @@ import com.example.fitlog.domain.usage.TikTokUsageProvider
 import com.example.fitlog.domain.usecase.CalculateDebtUseCase
 import com.example.fitlog.domain.usecase.CalculateTikTokPenaltyUseCase
 import com.example.fitlog.domain.usecase.toDebtEntry
+import com.example.fitlog.ui.common.ConfettiTrigger
 import java.time.LocalDate
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -92,6 +96,12 @@ data class TodayUiState(
     val isRestDay: Boolean = false,
     val tiktokEnabled: Boolean = false,
     val winterMode: Boolean = false,
+    val userName: String = "",
+    /** Сколько упражнений с ненулевым планом на выбранный день. */
+    val plannedExerciseCount: Int = 0,
+    val allPlannedCompleted: Boolean = false,
+    val plannedIds: Set<Long> = emptySet(),
+    val completedPlannedIds: Set<Long> = emptySet(),
     val isLoading: Boolean = true
 )
 
@@ -169,6 +179,12 @@ class TodayViewModel(
 
     private val selectedDate = MutableStateFlow(LocalDate.now())
     private val controls = MutableStateFlow(TodayControls())
+
+    private val _confettiEvents = MutableSharedFlow<ConfettiTrigger>(extraBufferCapacity = 4)
+    val confettiEvents = _confettiEvents.asSharedFlow()
+    private var confettiCounter = 0L
+    private var celebrationDay: LocalDate? = null
+    private var lastCelebrationSnapshot: CelebrationSnapshot? = null
 
     private val _stopwatches = MutableStateFlow(loadStopwatches())
     val stopwatches: StateFlow<Map<StopwatchKey, StopwatchState>> = _stopwatches.asStateFlow()
@@ -272,6 +288,8 @@ class TodayViewModel(
 
     val uiState: StateFlow<TodayUiState> = combine(dataFlow, controls) { data, controls ->
         buildState(data, controls)
+    }.onEach { state ->
+        detectCelebration(state)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -476,9 +494,64 @@ class TodayViewModel(
         )
     }
 
+    /**
+     * Следит за выполнением плана на сегодня и выдаёт одноразовые события
+     * салюта. Работает только для текущего дня: при просмотре других дат
+     * и при первом снимке после загрузки ничего не запускает.
+     */
+    private fun detectCelebration(state: TodayUiState) {
+        if (state.isLoading) return
+        val today = LocalDate.now()
+        if (state.date != today) {
+            celebrationDay = null
+            lastCelebrationSnapshot = null
+            return
+        }
+        val current = CelebrationSnapshot(
+            plannedIds = state.plannedIds,
+            completedIds = state.completedPlannedIds
+        )
+        if (celebrationDay != today) {
+            celebrationDay = today
+            lastCelebrationSnapshot = current
+            return
+        }
+        val previous = lastCelebrationSnapshot
+        lastCelebrationSnapshot = current
+        val epochDay = today.toEpochDay()
+        val settings = settingsRepository.settings.value
+        val smallFired = settings.lastSmallCelebrationEpochDay == epochDay
+        val bigFired = settings.lastBigCelebrationEpochDay == epochDay
+        val decision = decideCelebration(
+            previous = previous,
+            current = current,
+            smallFiredToday = smallFired,
+            bigFiredToday = bigFired
+        )
+        if (decision.smallFiredToday != smallFired || decision.bigFiredToday != bigFired) {
+            settingsRepository.setCelebrationMarks(
+                smallEpochDay = if (decision.smallFiredToday) {
+                    epochDay
+                } else {
+                    settings.lastSmallCelebrationEpochDay
+                },
+                bigEpochDay = if (decision.bigFiredToday) {
+                    epochDay
+                } else {
+                    settings.lastBigCelebrationEpochDay
+                }
+            )
+        }
+        decision.event?.let { kind ->
+            confettiCounter += 1L
+            _confettiEvents.tryEmit(ConfettiTrigger(id = confettiCounter, kind = kind))
+        }
+    }
+
     private fun buildState(data: TodayData, controls: TodayControls): TodayUiState {
         val epochDay = data.date.toEpochDay()
         val extraIds = controls.extraByDay[epochDay].orEmpty()
+        val celebration = celebrationSnapshot(data.exercises)
 
         val defaultFilter = if (data.scheduleMode == ScheduleMode.NONE) {
             TodayFilterMode.ALL
@@ -517,6 +590,11 @@ class TodayViewModel(
             isRestDay = data.isRestDay,
             tiktokEnabled = data.tiktokEnabled,
             winterMode = data.settings.winterMode,
+            userName = data.settings.userName,
+            plannedExerciseCount = celebration.plannedIds.size,
+            allPlannedCompleted = celebration.allPlannedCompleted,
+            plannedIds = celebration.plannedIds,
+            completedPlannedIds = celebration.completedIds,
             isLoading = false
         )
     }

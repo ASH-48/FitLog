@@ -56,7 +56,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.fitlog.domain.model.AppSettings
 import com.example.fitlog.domain.model.DebtMode
@@ -67,7 +69,10 @@ import com.example.fitlog.domain.model.ThemeChoice
 import com.example.fitlog.ui.common.DropdownField
 import com.example.fitlog.ui.common.SnowCapped
 import com.example.fitlog.ui.common.formatDuration
+import com.example.fitlog.ui.common.parseProfileAge
+import com.example.fitlog.ui.common.profileAgeLabel
 import com.example.fitlog.ui.common.readTextFromUri
+import com.example.fitlog.ui.common.sanitizeAgeInput
 import com.example.fitlog.ui.common.writeTextToUri
 import com.example.fitlog.ui.update.UpdateSettingsCard
 import com.example.fitlog.ui.update.UpdateViewModel
@@ -167,6 +172,12 @@ fun PlansScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item {
+                ProfileCard(
+                    settings = state.settings,
+                    onSave = viewModel::updateProfile
+                )
+            }
             item { SectionHeader("Тема оформления") }
             item {
                 ThemePicker(current = state.settings.theme, onSelect = viewModel::setTheme)
@@ -489,6 +500,121 @@ internal fun SectionHeader(text: String) {
         text = text,
         style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.padding(top = 8.dp)
+    )
+}
+
+@Composable
+private fun ProfileCard(
+    settings: AppSettings,
+    onSave: (String, Int?) -> Unit
+) {
+    var editing by remember { mutableStateOf(false) }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { editing = true }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = settings.userName.trim().take(1).uppercase().ifBlank { "?" },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+            Spacer(Modifier.size(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Профиль",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.outline
+                )
+                Text(
+                    text = settings.userName.ifBlank { "Без имени" },
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = profileAgeLabel(settings.userAge),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = "✎",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+
+    if (editing) {
+        ProfileEditDialog(
+            initialName = settings.userName,
+            initialAge = settings.userAge,
+            onDismiss = { editing = false },
+            onConfirm = { name, age ->
+                onSave(name, age)
+                editing = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun ProfileEditDialog(
+    initialName: String,
+    initialAge: Int?,
+    onDismiss: () -> Unit,
+    onConfirm: (String, Int?) -> Unit
+) {
+    var name by remember { mutableStateOf(initialName) }
+    var ageText by remember { mutableStateOf(initialAge?.toString().orEmpty()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Профиль") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Имя") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words
+                    )
+                )
+                OutlinedTextField(
+                    value = ageText,
+                    onValueChange = { ageText = sanitizeAgeInput(it) },
+                    label = { Text("Возраст (необязательно)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(name.trim(), parseProfileAge(ageText)) },
+                enabled = name.isNotBlank()
+            ) { Text("Сохранить") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Отмена") }
+        }
     )
 }
 

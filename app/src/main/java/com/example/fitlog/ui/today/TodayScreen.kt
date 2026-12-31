@@ -63,6 +63,8 @@ import com.example.fitlog.domain.model.ExerciseOrderMode
 import com.example.fitlog.domain.model.ExerciseUnit
 import com.example.fitlog.domain.model.TimeFormatUtils
 import com.example.fitlog.domain.model.TodayFilterMode
+import com.example.fitlog.ui.common.ConfettiOverlay
+import com.example.fitlog.ui.common.ConfettiTrigger
 import com.example.fitlog.ui.common.DayDateFormat
 import com.example.fitlog.ui.common.ShortDayDateFormat
 import com.example.fitlog.ui.common.SnowCap
@@ -74,7 +76,9 @@ import com.example.fitlog.ui.common.formatUnitInput
 import com.example.fitlog.ui.common.formatValueWithUnit
 import com.example.fitlog.ui.common.parseUnitValue
 import com.example.fitlog.ui.common.rememberTimeFieldState
+import com.example.fitlog.ui.greeting.greetingWithName
 import java.time.LocalDate
+import java.time.LocalTime
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
 import sh.calvin.reorderable.ReorderableItem
@@ -91,8 +95,15 @@ fun TodayScreen(
     var exactInputFor by remember { mutableStateOf<TodayExerciseUi?>(null) }
     var showAddExercise by remember { mutableStateOf(false) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
+    var confettiTrigger by remember { mutableStateOf<ConfettiTrigger?>(null) }
 
     val lazyListState = rememberLazyListState()
+
+    LaunchedEffect(Unit) {
+        viewModel.confettiEvents.collect { event ->
+            confettiTrigger = event
+        }
+    }
 
     LaunchedEffect(resetRequests) {
         resetRequests?.let { channel ->
@@ -141,11 +152,29 @@ fun TodayScreen(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             Column {
                 TopAppBar(
-                    title = { Text("Сегодня") },
+                    title = {
+                        Column {
+                            Text("Сегодня")
+                            if (state.userName.isNotBlank()) {
+                                Text(
+                                    text = greetingWithName(
+                                        hour = LocalTime.now().hour,
+                                        name = state.userName,
+                                        exclamation = false
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    },
                     actions = {
                         FilterChip(
                             selected = state.filterMode == TodayFilterMode.BY_PLAN,
@@ -330,6 +359,13 @@ fun TodayScreen(
                 }
             }
         }
+    }
+
+    ConfettiOverlay(
+        trigger = confettiTrigger,
+        modifier = Modifier.fillMaxSize(),
+        onFinished = { confettiTrigger = null }
+    )
     }
 
     exactInputFor?.let { item ->

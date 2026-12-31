@@ -29,7 +29,14 @@ data class AppSettings(
     /** Версия, о которой уже отправляли push, чтобы не дублировать уведомление. */
     val lastNotifiedUpdateVersion: String = "",
     /** Версия, которую пользователь пропустил кнопкой «Пропустить». */
-    val skippedUpdateVersion: String = ""
+    val skippedUpdateVersion: String = "",
+    /** Имя пользователя для приветствий; пустое — онбординг ещё не пройден. */
+    val userName: String = "",
+    val userAge: Int? = null,
+    val isOnboardingCompleted: Boolean = false,
+    /** День (epochDay), в который уже показан малый/большой салют. */
+    val lastSmallCelebrationEpochDay: Long = -1L,
+    val lastBigCelebrationEpochDay: Long = -1L
 )
 
 fun isWinterMonth(date: LocalDate): Boolean =

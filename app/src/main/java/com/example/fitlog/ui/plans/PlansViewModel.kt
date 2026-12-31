@@ -187,6 +187,10 @@ class PlansViewModel(
         settingsRepository.setWinterMode(enabled)
     }
 
+    fun updateProfile(name: String, age: Int?) {
+        settingsRepository.setUserProfile(name, age)
+    }
+
     // ------------------------------------------------------- экспорт/бэкап
 
     suspend fun buildTextExport(): String = withContext(Dispatchers.IO) {

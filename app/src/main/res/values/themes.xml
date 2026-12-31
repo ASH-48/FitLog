@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.FitLog" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.FitLog" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- Тёмный фон окна до первой отрисовки Compose: без белой вспышки. -->
+        <item name="android:windowBackground">@color/splash_background</item>
+    </style>
+
+    <style name="Theme.FitLog.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_logo_inset</item>
+        <item name="windowSplashScreenAnimationDuration">300</item>
+        <item name="postSplashScreenTheme">@style/Theme.FitLog</item>
+        <item name="android:statusBarColor">@color/splash_background</item>
+        <item name="android:navigationBarColor">@color/splash_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
 </resources>

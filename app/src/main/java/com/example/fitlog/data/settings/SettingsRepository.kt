@@ -81,9 +81,24 @@ class SettingsRepository(context: Context) {
     fun setSkippedUpdateVersion(version: String) =
         update { it.copy(skippedUpdateVersion = version) }
 
+    /** Сохраняет имя и необязательный возраст; пустое имя игнорируется. */
+    fun setUserProfile(name: String, age: Int?) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        update { it.copy(userName = trimmed, userAge = age, isOnboardingCompleted = true) }
+    }
+
+    fun setCelebrationMarks(smallEpochDay: Long, bigEpochDay: Long) =
+        update {
+            it.copy(
+                lastSmallCelebrationEpochDay = smallEpochDay,
+                lastBigCelebrationEpochDay = bigEpochDay
+            )
+        }
+
     private fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(_settings.value)
-        prefs.edit()
+        val editor = prefs.edit()
             .putString(KEY_DEBT_MODE, next.debtMode.name)
             .putString(KEY_SCHEDULE_MODE, next.scheduleMode.name)
             .putBoolean(KEY_TIKTOK_ENABLED, next.tiktokPenaltyEnabled)
@@ -101,7 +116,16 @@ class SettingsRepository(context: Context) {
             .putInt(KEY_REMINDER_HOUR, next.reminderHour)
             .putInt(KEY_REMINDER_MINUTE, next.reminderMinute)
             .putBoolean(KEY_REMIND_ON_REST_DAYS, next.remindOnRestDays)
-            .apply()
+            .putString(KEY_USER_NAME, next.userName)
+            .putBoolean(KEY_ONBOARDING_COMPLETED, next.isOnboardingCompleted)
+            .putLong(KEY_LAST_SMALL_CELEBRATION, next.lastSmallCelebrationEpochDay)
+            .putLong(KEY_LAST_BIG_CELEBRATION, next.lastBigCelebrationEpochDay)
+        if (next.userAge != null) {
+            editor.putInt(KEY_USER_AGE, next.userAge)
+        } else {
+            editor.remove(KEY_USER_AGE)
+        }
+        editor.apply()
         _settings.value = next
     }
 
@@ -110,6 +134,8 @@ class SettingsRepository(context: Context) {
             ?: LocalDate.now().toEpochDay().also { today ->
                 prefs.edit().putLong(KEY_TRACKING_START, today).apply()
             }
+        val userName = prefs.getString(KEY_USER_NAME, null).orEmpty()
+        val userAge = prefs.getInt(KEY_USER_AGE, -1).takeIf { it > 0 }
 
         return AppSettings(
             debtMode = prefs.getString(KEY_DEBT_MODE, null)
@@ -147,7 +173,13 @@ class SettingsRepository(context: Context) {
             notificationsEnabled = prefs.getBoolean(KEY_NOTIFICATIONS_ENABLED, false),
             reminderHour = prefs.getInt(KEY_REMINDER_HOUR, 19),
             reminderMinute = prefs.getInt(KEY_REMINDER_MINUTE, 0),
-            remindOnRestDays = prefs.getBoolean(KEY_REMIND_ON_REST_DAYS, false)
+            remindOnRestDays = prefs.getBoolean(KEY_REMIND_ON_REST_DAYS, false),
+            userName = userName,
+            userAge = userAge,
+            isOnboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false) ||
+                userName.isNotBlank(),
+            lastSmallCelebrationEpochDay = prefs.getLong(KEY_LAST_SMALL_CELEBRATION, -1L),
+            lastBigCelebrationEpochDay = prefs.getLong(KEY_LAST_BIG_CELEBRATION, -1L)
         )
     }
 
@@ -170,5 +202,10 @@ class SettingsRepository(context: Context) {
         private const val KEY_REMINDER_HOUR = "reminder_hour"
         private const val KEY_REMINDER_MINUTE = "reminder_minute"
         private const val KEY_REMIND_ON_REST_DAYS = "remind_on_rest_days"
+        private const val KEY_USER_NAME = "user_name"
+        private const val KEY_USER_AGE = "user_age"
+        private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
+        private const val KEY_LAST_SMALL_CELEBRATION = "last_small_celebration_day"
+        private const val KEY_LAST_BIG_CELEBRATION = "last_big_celebration_day"
     }
 }
