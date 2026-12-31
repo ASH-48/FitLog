@@ -1,7 +1,8 @@
 # FitLog
 
 Локальный Android-трекер тренировок: быстрый ввод на сегодня, дневник по дням,
-импорт из текстовых заметок, расписание планов, автоматический расчёт «долгов»
+импорт из текстовых заметок, расписание планов, упражнения в повторах, метрах,
+километрах и времени с точностью до миллисекунд, автоматический расчёт «долгов»
 (за всё время или по неделям) и FIFO-статусов дней.
 
 ## Стек
@@ -24,9 +25,9 @@
 
 - **Сегодня** — дата с `<` / `>` и возвратом на сегодня, карточки упражнений:
   сделано/план с единицами, прогресс, текущий долг, адаптивные кнопки
-  (`-5 +5 +10 +15` или `-0.5 +0.5 +1 +2` для км), точный ввод, секундомер для
-  упражнений на время, пояснение по TikTok. Карточки перетаскиваются за `≡`, порядок
-  сохраняется.
+  (`-5 +5 +10 +15`, `-50 +50 +100 +200` для метров или `-0.5 +0.5 +1 +2` для км),
+  точный ввод, живой секундомер и прогресс в реальном времени для упражнений на
+  время, пояснение по TikTok. Карточки перетаскиваются за `≡`, порядок сохраняется.
 - **Лента** — дни с записями и заметками, компактный статус дня, редактирование
   и удаление записи по нажатию.
 - **Долги** — текущий долг по упражнениям и история начислений/погашений.
@@ -52,12 +53,14 @@ app/src/main/java/com/example/fitlog/
 ├── data/
 │   ├── local/            Room: AppDatabase, DAO, сущности, Converters, Seed
 │   ├── repository/       WorkoutRepository, PlanRepository, мапперы
-│   ├── settings/         SettingsRepository (SharedPreferences + StateFlow)
+│   ├── settings/         SettingsRepository, StopwatchStore (SharedPreferences)
 │   └── usage/            ScreenTimeTracker (UsageStatsManager)
 ├── domain/
 │   ├── model/            DayStatus, DebtMode, ScheduleMode, DayRecord, EntryRecord,
-│   │                     Exercise, ExerciseCatalog, DefaultExerciseResolver,
+│   │                     Exercise, ExerciseUnit, TimeFormat, TimeFormatUtils,
+│   │                     ExerciseUnitPolicy, ExerciseCatalog, DefaultExerciseResolver,
 │   │                     PlanSchedule, AppSettings
+│   ├── export/           NoteTextExporter (текстовый отчёт)
 │   ├── parser/           NoteParser, ParseResult/ParsedDay/ParsedEntry
 │   ├── usage/            TikTokUsageProvider
 │   └── usecase/          CalculateDebtUseCase, CalculateTikTokPenaltyUseCase
@@ -357,6 +360,6 @@ Release APK подписывается ключом из локального `k
 
 ## Следующие шаги
 
-- Worker и экран настроек напоминаний через WorkManager.
 - Ручная правка дат, помеченных `ambiguousDate`, прямо на предпросмотре.
-- Экспорт в CSV/JSON.
+- Экспорт в CSV.
+- Дополнительные отчёты по прогрессу за период.
