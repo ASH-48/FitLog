@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.fitlog.domain.model.CompletedEntriesMode
@@ -446,6 +447,33 @@ private fun TodayExerciseCard(
 ) {
     val unit = item.exercise.unit
     val timeFormat = item.exercise.timeFormat
+    val isTime = unit == ExerciseUnit.TIME
+    var now by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
+    val stopwatchRunning = stopwatch?.isRunning == true
+
+    LaunchedEffect(stopwatchRunning) {
+        while (stopwatchRunning) {
+            now = SystemClock.elapsedRealtime()
+            delay(50)
+        }
+    }
+
+    val approachElapsedMs = stopwatch?.elapsedMillis(now) ?: 0L
+    val liveDoneMs = if (isTime) {
+        liveTimeDoneMillis(
+            doneMillis = item.done,
+            approachElapsedMillis = approachElapsedMs,
+            creditedMillis = stopwatch?.creditedMillis ?: 0L,
+            stopwatchRunning = stopwatchRunning
+        )
+    } else {
+        item.done
+    }
+    val progressText = if (isTime) {
+        timeProgressText(liveDoneMs, item.planned, timeFormat, stopwatchRunning)
+    } else {
+        formatPair(item.done, item.planned, unit, timeFormat)
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -509,7 +537,7 @@ private fun TodayExerciseCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = formatPair(item.done, item.planned, unit, timeFormat),
+                    text = progressText,
                     style = MaterialTheme.typography.headlineSmall
                 )
                 Spacer(Modifier.weight(1f))
@@ -520,17 +548,17 @@ private fun TodayExerciseCard(
                 )
             }
 
-            val planned = item.planned
-            if (planned != null && planned > 0) {
+            progressFraction(liveDoneMs, item.planned)?.let { fraction ->
                 LinearProgressIndicator(
-                    progress = { (item.done.toFloat() / planned).coerceIn(0f, 1f) },
+                    progress = { fraction },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            if (unit == ExerciseUnit.TIME) {
-                StopwatchBlock(
-                    stopwatch = stopwatch,
+            if (isTime) {
+                StopwatchControls(
+                    isRunning = stopwatchRunning,
+                    approachElapsedMillis = approachElapsedMs,
                     enabled = inputEnabled,
                     onToggle = onToggleStopwatch,
                     onReset = onResetStopwatch
@@ -600,37 +628,42 @@ private fun quickActions(unit: ExerciseUnit): List<Pair<Long, String>> = when (u
 }
 
 @Composable
-private fun StopwatchBlock(
-    stopwatch: StopwatchState?,
+private fun StopwatchControls(
+    isRunning: Boolean,
+    approachElapsedMillis: Long,
     enabled: Boolean,
     onToggle: () -> Unit,
     onReset: () -> Unit
 ) {
-    var now by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
-    val isRunning = stopwatch?.isRunning == true
-
-    LaunchedEffect(isRunning) {
-        while (isRunning) {
-            now = SystemClock.elapsedRealtime()
-            delay(50)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        OutlinedButton(
+            onClick = onToggle,
+            enabled = enabled,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+        ) {
+            Text(if (isRunning) "Пауза" else "Старт")
         }
-    }
-
-    val elapsedMillis = stopwatch?.elapsedMillis(now) ?: 0L
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(
+            onClick = onReset,
+            enabled = enabled && approachElapsedMillis > 0L,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+            Text("Сброс")
+        }
+        if (approachElapsedMillis > 0L) {
             Text(
-                text = TimeFormatUtils.formatStopwatch(elapsedMillis),
-                style = MaterialTheme.typography.titleLarge,
+                text = "Подход: ${TimeFormatUtils.formatStopwatch(approachElapsedMillis)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.outline,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
                 modifier = Modifier.weight(1f)
             )
-            OutlinedButton(onClick = onToggle, enabled = enabled) {
-                Text(if (isRunning) "Пауза" else "Старт")
-            }
-        }
-        TextButton(onClick = onReset, enabled = enabled && elapsedMillis > 0) {
-            Text("Сброс")
         }
     }
 }
