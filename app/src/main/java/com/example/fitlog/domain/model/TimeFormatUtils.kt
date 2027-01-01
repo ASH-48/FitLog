@@ -54,6 +54,49 @@ object TimeFormatUtils {
         )
     }
 
+    /** Часы и минуты (0..59) -> миллисекунды; секунды не вводятся. */
+    fun parseHourMinuteFields(hours: String, minutes: String): Long {
+        val h = hours.filter(Char::isDigit).toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+        val m = minutes.filter(Char::isDigit).toIntOrNull()?.coerceIn(0, 59) ?: 0
+        return h * 3_600_000L + m * 60_000L
+    }
+
+    /** Значение для предзаполнения двух полей Час | Мин; null -> пустые поля. */
+    fun hourMinuteFieldsFromMillis(millis: Long?): Pair<String, String> {
+        if (millis == null) return "" to ""
+        val totalMinutes = millis.coerceAtLeast(0L) / 60_000L
+        return (totalMinutes / 60L).toString() to (totalMinutes % 60L).toString()
+    }
+
+    fun hourMinuteFieldsEmpty(hours: String, minutes: String): Boolean =
+        hours.isBlank() && minutes.isBlank()
+
+    /** Часы, минуты и секунды (0..59) -> миллисекунды; миллисекунды отбрасываются. */
+    fun parseHourMinuteSecondFields(hours: String, minutes: String, seconds: String): Long {
+        val h = hours.filter(Char::isDigit).toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+        val m = minutes.filter(Char::isDigit).toIntOrNull()?.coerceIn(0, 59) ?: 0
+        val s = seconds.filter(Char::isDigit).toIntOrNull()?.coerceIn(0, 59) ?: 0
+        return h * 3_600_000L + m * 60_000L + s * 1_000L
+    }
+
+    /** Значение для предзаполнения трёх полей Час | Мин | Сек; null -> пустые поля. */
+    fun hourMinuteSecondFieldsFromMillis(
+        millis: Long?
+    ): Triple<String, String, String> {
+        if (millis == null) return Triple("", "", "")
+        val safe = millis.coerceAtLeast(0L)
+        val hours = safe / 3_600_000L
+        val minutes = (safe % 3_600_000L) / 60_000L
+        val seconds = (safe % 60_000L) / 1_000L
+        return Triple(hours.toString(), minutes.toString(), seconds.toString())
+    }
+
+    fun hourMinuteSecondFieldsEmpty(
+        hours: String,
+        minutes: String,
+        seconds: String
+    ): Boolean = hours.isBlank() && minutes.isBlank() && seconds.isBlank()
+
     /** Фильтр ввода одного поля: только цифры, ограничение длины и максимума. */
     fun sanitizePart(text: String, maxDigits: Int, maxValue: Int? = null): String {
         val digits = text.filter(Char::isDigit).take(maxDigits)
@@ -68,6 +111,20 @@ object TimeFormatUtils {
         val safe = millis.coerceAtLeast(0L)
         val totalSeconds = safe / 1_000L
         return when (format) {
+            TimeFormat.HOURS_MINUTES -> {
+                val totalMinutes = totalSeconds / 60L
+                val hours = totalMinutes / 60L
+                val minutes = totalMinutes % 60L
+                String.format(Locale.US, "%02d:%02d", hours, minutes)
+            }
+
+            TimeFormat.HOURS_MINUTES_SECONDS -> {
+                val hours = totalSeconds / 3_600L
+                val minutes = (totalSeconds % 3_600L) / 60L
+                val seconds = totalSeconds % 60L
+                String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+            }
+
             TimeFormat.MINUTES_SECONDS -> {
                 if (safe >= 3_600_000L) {
                     val hours = totalSeconds / 3_600L
@@ -81,7 +138,7 @@ object TimeFormatUtils {
                 }
             }
 
-            TimeFormat.WITH_MILLIS -> {
+            TimeFormat.MINUTES_SECONDS_MILLIS, TimeFormat.WITH_MILLIS -> {
                 val minutes = safe / 60_000L
                 val seconds = (safe / 1_000L) % 60L
                 val millisPart = safe % 1_000L
@@ -107,14 +164,26 @@ object TimeFormatUtils {
     /**
      * Число из заметки для TIME:
      *  - "MM:SS" / "H:MM:SS" с необязательными долями (.ммм);
+     *  - для формата [TimeFormat.HOURS_MINUTES] двухчастное "HH:MM" — часы:минуты;
      *  - обычное число — секунды (допускается дробное).
+     *
+     * Формат [TimeFormat.HOURS_MINUTES_SECONDS] использует общий разбор "H:MM:SS".
      */
-    fun parseTimeTokenToMillis(token: String): Long? {
+    fun parseTimeTokenToMillis(
+        token: String,
+        format: TimeFormat = TimeFormat.MINUTES_SECONDS
+    ): Long? {
         val text = token.trim()
         if (text.isEmpty()) return null
         if (text.contains(':')) {
             val parts = text.split(':')
             if (parts.size !in 2..3) return null
+            if (format == TimeFormat.HOURS_MINUTES && parts.size == 2) {
+                val hours = parts[0].toLongOrNull() ?: return null
+                val minutes = parts[1].toLongOrNull() ?: return null
+                if (hours < 0 || minutes !in 0..59) return null
+                return (hours * 60L + minutes) * 60_000L
+            }
             val lastRaw = parts.last().replace(',', '.')
             val lastParts = lastRaw.split('.')
             if (lastParts.size > 2) return null

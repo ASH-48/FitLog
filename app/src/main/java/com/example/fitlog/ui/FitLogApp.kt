@@ -5,6 +5,8 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
@@ -18,6 +20,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Insights
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -28,8 +32,9 @@ import com.example.fitlog.di.AppContainer
 import com.example.fitlog.domain.model.ThemeChoice
 import com.example.fitlog.ui.common.SnowEdge
 import com.example.fitlog.ui.common.SnowfallOverlay
-import com.example.fitlog.ui.debt.DebtScreen
 import com.example.fitlog.ui.debt.DebtViewModel
+import com.example.fitlog.ui.stats.StatsScreen
+import com.example.fitlog.ui.stats.StatsViewModel
 import com.example.fitlog.ui.feed.FeedScreen
 import com.example.fitlog.ui.feed.FeedViewModel
 import com.example.fitlog.ui.greeting.LaunchGreetingOverlay
@@ -52,7 +57,7 @@ import com.example.fitlog.ui.update.UpdateViewModel
 private object Routes {
     const val TODAY = "today"
     const val FEED = "feed"
-    const val DEBT = "debt"
+    const val STATS = "stats"
     const val SETTINGS = "settings"
     const val IMPORT = "import"
     const val WEEKLY_SCHEDULE = "weekly_schedule"
@@ -61,18 +66,26 @@ private object Routes {
     const val ABOUT = "about"
 }
 
-private data class BottomTab(
+private class BottomTab(
     val route: String,
     val label: String,
-    val icon: String,
-    val mainTab: MainTab
+    val mainTab: MainTab,
+    val icon: @Composable () -> Unit
 )
 
 private val tabs = listOf(
-    BottomTab(Routes.TODAY, "Сегодня", "☀️", MainTab.TODAY),
-    BottomTab(Routes.FEED, "Лента", "📰", MainTab.FEED),
-    BottomTab(Routes.DEBT, "Долги", "💪", MainTab.DEBT),
-    BottomTab(Routes.SETTINGS, "Настройки", "⚙️", MainTab.SETTINGS)
+    BottomTab(Routes.TODAY, "Сегодня", MainTab.TODAY) {
+        Text("☀️", style = MaterialTheme.typography.titleLarge)
+    },
+    BottomTab(Routes.FEED, "Лента", MainTab.FEED) {
+        Text("📰", style = MaterialTheme.typography.titleLarge)
+    },
+    BottomTab(Routes.STATS, "Статистика", MainTab.STATS) {
+        Icon(Icons.Rounded.Insights, contentDescription = null)
+    },
+    BottomTab(Routes.SETTINGS, "Настройки", MainTab.SETTINGS) {
+        Text("⚙️", style = MaterialTheme.typography.titleLarge)
+    }
 )
 
 @Composable
@@ -177,17 +190,24 @@ fun FitLogApp(container: AppContainer) {
                                 resetRequests = tabReselect.channel(MainTab.FEED)
                             )
                         }
-                        composable(Routes.DEBT) {
-                            val viewModel: DebtViewModel = viewModel {
+                        composable(Routes.STATS) {
+                            val debtViewModel: DebtViewModel = viewModel {
                                 DebtViewModel(
                                     repository = container.workoutRepository,
                                     settingsRepository = container.settingsRepository,
                                     calculateDebt = container.calculateDebtUseCase
                                 )
                             }
-                            DebtScreen(
-                                viewModel = viewModel,
-                                resetRequests = tabReselect.channel(MainTab.DEBT)
+                            val statsViewModel: StatsViewModel = viewModel {
+                                StatsViewModel(
+                                    repository = container.workoutRepository,
+                                    settingsRepository = container.settingsRepository
+                                )
+                            }
+                            StatsScreen(
+                                statsViewModel = statsViewModel,
+                                debtViewModel = debtViewModel,
+                                resetRequests = tabReselect.channel(MainTab.STATS)
                             )
                         }
                         composable(Routes.SETTINGS) {
@@ -276,7 +296,7 @@ fun FitLogApp(container: AppContainer) {
                                             }
                                         }
                                     },
-                                    icon = { Text(tab.icon) },
+                                    icon = { tab.icon() },
                                     label = { Text(tab.label) }
                                 )
                             }

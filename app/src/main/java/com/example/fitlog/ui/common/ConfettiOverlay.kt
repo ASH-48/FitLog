@@ -20,15 +20,23 @@ import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.random.Random
 
-enum class ConfettiKind(val durationMillis: Long) {
-    SMALL(1_500L),
-    BIG(2_800L)
-}
-
+/**
+ * Параметры запуска конфетти. Идентификатор [id] уникален для каждого события,
+ * поэтому повторное срабатывание (например, после сброса счётчика) заново
+ * запускает анимацию.
+ */
 data class ConfettiTrigger(
     val id: Long,
-    val kind: ConfettiKind
-)
+    val durationMillis: Long,
+    val particleCount: Int,
+    val sparkBursts: Int = 0
+) {
+    init {
+        require(durationMillis > 0) { "durationMillis must be positive" }
+        require(particleCount > 0) { "particleCount must be positive" }
+        require(sparkBursts >= 0) { "sparkBursts must not be negative" }
+    }
+}
 
 private val confettiColors = listOf(
     Color(0xFFBB86FC),
@@ -68,7 +76,8 @@ private data class ConfettiParticle(
 
 /**
  * Лёгкое конфетти на Canvas: не перехватывает касания, частицы падают,
- * покачиваются и вращаются; большой салют дополнительно даёт залпы искр.
+ * покачиваются и вращаются; при [ConfettiTrigger.sparkBursts] > 0 дополнительно
+ * даёт залпы искр.
  */
 @Composable
 fun ConfettiOverlay(
@@ -77,7 +86,7 @@ fun ConfettiOverlay(
     onFinished: () -> Unit = {}
 ) {
     val active = trigger ?: return
-    val particles = remember(active.id) { createParticles(active.id, active.kind) }
+    val particles = remember(active.id) { createParticles(active) }
     var elapsedMillis by remember(active.id) { mutableLongStateOf(0L) }
 
     LaunchedEffect(active.id) {
@@ -86,7 +95,7 @@ fun ConfettiOverlay(
             val nowNanos = withFrameNanos { it }
             val elapsed = ((nowNanos - startNanos) / 1_000_000L).coerceAtLeast(0L)
             elapsedMillis = elapsed
-            if (elapsed >= active.kind.durationMillis) break
+            if (elapsed >= active.durationMillis) break
         }
         onFinished()
     }
@@ -165,29 +174,28 @@ fun ConfettiOverlay(
     }
 }
 
-private fun createParticles(triggerId: Long, kind: ConfettiKind): List<ConfettiParticle> {
-    val random = Random(triggerId * 7_919L + kind.ordinal * 104_729L + 17L)
+private fun createParticles(trigger: ConfettiTrigger): List<ConfettiParticle> {
+    val random = Random(trigger.id * 7_919L + trigger.particleCount * 104_729L + 17L)
     val particles = ArrayList<ConfettiParticle>()
 
-    val confettiCount = if (kind == ConfettiKind.SMALL) 42 else 66
-    repeat(confettiCount) {
-        val delay = random.nextInt(0, if (kind == ConfettiKind.SMALL) 320 else 1_250)
-        val remaining = (kind.durationMillis - delay).coerceAtLeast(600L).toInt()
-        val life = remaining.coerceAtMost(2_000)
+    repeat(trigger.particleCount) {
+        val delay = random.nextInt(0, (trigger.durationMillis * 0.45f).toInt().coerceAtLeast(1))
+        val remaining = (trigger.durationMillis - delay).coerceAtLeast(600L).toInt()
+        val life = remaining.coerceAtMost(2_400)
         val isCircle = random.nextFloat() < 0.28f
         particles += ConfettiParticle(
             originX = random.nextFloat(),
             originY = -0.10f - random.nextFloat() * 0.22f,
-            velocityX = (random.nextFloat() - 0.5f) * 0.12f,
-            velocityY = 0.58f + random.nextFloat() * 0.48f,
+            velocityX = (random.nextFloat() - 0.5f) * 0.14f,
+            velocityY = 0.62f + random.nextFloat() * 0.52f,
             gravity = 0.04f + random.nextFloat() * 0.12f,
             drag = 0f,
-            swayAmplitude = 0.012f + random.nextFloat() * 0.032f,
+            swayAmplitude = 0.014f + random.nextFloat() * 0.036f,
             swayFrequency = 1.6f + random.nextFloat() * 2.6f,
             phase = random.nextFloat() * TWO_PI,
             delayMillis = delay,
             lifeMillis = life,
-            sizeDp = 5f + random.nextFloat() * 6f,
+            sizeDp = 7f + random.nextFloat() * 7f,
             aspect = 0.35f + random.nextFloat() * 0.45f,
             spinDegreesPerSecond = (random.nextFloat() - 0.5f) * 760f,
             color = confettiColors[random.nextInt(confettiColors.size)],
@@ -197,18 +205,17 @@ private fun createParticles(triggerId: Long, kind: ConfettiKind): List<ConfettiP
         )
     }
 
-    if (kind == ConfettiKind.BIG) {
-        val bursts = listOf(
-            Triple(0.28f, 0.30f, 260),
-            Triple(0.72f, 0.24f, 520),
-            Triple(0.50f, 0.38f, 840)
-        )
-        bursts.forEach { (originX, originY, delay) ->
-            val sparkCount = 42
+    val burstCount = trigger.sparkBursts
+    if (burstCount > 0) {
+        repeat(burstCount) { burst ->
+            val originX = 0.20f + (burst % 3) * 0.25f + random.nextFloat() * 0.10f
+            val originY = 0.24f + random.nextFloat() * 0.14f
+            val delay = 300 + burst * 320
+            val sparkCount = 50
             repeat(sparkCount) { index ->
                 val angle = (index.toFloat() / sparkCount) * TWO_PI + random.nextFloat() * 0.16f
-                val speed = 0.34f + random.nextFloat() * 0.48f
-                val life = 900 + random.nextInt(0, 450)
+                val speed = 0.36f + random.nextFloat() * 0.52f
+                val life = 1000 + random.nextInt(0, 500)
                 particles += ConfettiParticle(
                     originX = originX,
                     originY = originY,
@@ -221,7 +228,7 @@ private fun createParticles(triggerId: Long, kind: ConfettiKind): List<ConfettiP
                     phase = random.nextFloat() * TWO_PI,
                     delayMillis = delay + random.nextInt(0, 90),
                     lifeMillis = life,
-                    sizeDp = 3.5f + random.nextFloat() * 3.5f,
+                    sizeDp = 4f + random.nextFloat() * 4f,
                     aspect = 1f,
                     spinDegreesPerSecond = 0f,
                     color = confettiColors[random.nextInt(confettiColors.size)],

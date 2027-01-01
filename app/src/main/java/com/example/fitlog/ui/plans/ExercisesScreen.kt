@@ -169,7 +169,9 @@ private fun ExerciseEditorDialog(
     var aliasesText by remember { mutableStateOf(aliases.joinToString(", ")) }
     var unit by remember { mutableStateOf(exercise?.unit ?: ExerciseUnit.REPS) }
     var timeFormat by remember {
-        mutableStateOf(exercise?.timeFormat ?: TimeFormat.MINUTES_SECONDS)
+        mutableStateOf(
+            TimeFormat.forPicker(exercise?.timeFormat ?: TimeFormat.MINUTES_SECONDS)
+        )
     }
 
     AlertDialog(
@@ -210,7 +212,7 @@ private fun ExerciseEditorDialog(
                     DropdownField(
                         label = "Точность времени",
                         selected = timeFormat,
-                        options = TimeFormat.values().map { it to it.title },
+                        options = TimeFormat.pickerValues.map { it to it.title },
                         onSelect = { timeFormat = it }
                     )
                 }

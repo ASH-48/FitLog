@@ -2,6 +2,7 @@ package com.example.fitlog.data.settings
 
 import android.content.Context
 import com.example.fitlog.domain.model.AppSettings
+import com.example.fitlog.domain.model.CelebrationMode
 import com.example.fitlog.domain.model.CompletedEntriesMode
 import com.example.fitlog.domain.model.DebtMode
 import com.example.fitlog.domain.model.ExerciseOrderMode
@@ -53,6 +54,9 @@ class SettingsRepository(context: Context) {
 
     fun setTheme(theme: ThemeChoice) = update { it.copy(theme = theme) }
 
+    fun setCelebrationMode(mode: CelebrationMode) =
+        update { it.copy(celebrationMode = mode) }
+
     fun setExerciseOrderMode(mode: ExerciseOrderMode) =
         update { it.copy(exerciseOrderMode = mode) }
 
@@ -88,14 +92,6 @@ class SettingsRepository(context: Context) {
         update { it.copy(userName = trimmed, userAge = age, isOnboardingCompleted = true) }
     }
 
-    fun setCelebrationMarks(smallEpochDay: Long, bigEpochDay: Long) =
-        update {
-            it.copy(
-                lastSmallCelebrationEpochDay = smallEpochDay,
-                lastBigCelebrationEpochDay = bigEpochDay
-            )
-        }
-
     private fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(_settings.value)
         val editor = prefs.edit()
@@ -107,6 +103,7 @@ class SettingsRepository(context: Context) {
             .putLong(KEY_TRACKING_START, next.planTrackingStartEpochDay)
             .putLong(KEY_PLAN_FILLED_THROUGH, next.planFilledThroughEpochDay)
             .putString(KEY_THEME, next.theme.name)
+            .putString(KEY_CELEBRATION_MODE, next.celebrationMode.name)
             .putString(KEY_EXERCISE_ORDER, next.exerciseOrderMode.name)
             .putString(KEY_COMPLETED_MODE, next.completedEntriesMode.name)
             .putBoolean(KEY_WINTER_MODE, next.winterMode)
@@ -118,8 +115,6 @@ class SettingsRepository(context: Context) {
             .putBoolean(KEY_REMIND_ON_REST_DAYS, next.remindOnRestDays)
             .putString(KEY_USER_NAME, next.userName)
             .putBoolean(KEY_ONBOARDING_COMPLETED, next.isOnboardingCompleted)
-            .putLong(KEY_LAST_SMALL_CELEBRATION, next.lastSmallCelebrationEpochDay)
-            .putLong(KEY_LAST_BIG_CELEBRATION, next.lastBigCelebrationEpochDay)
         if (next.userAge != null) {
             editor.putInt(KEY_USER_AGE, next.userAge)
         } else {
@@ -157,6 +152,9 @@ class SettingsRepository(context: Context) {
             theme = prefs.getString(KEY_THEME, null)
                 ?.let { runCatching { ThemeChoice.valueOf(it) }.getOrNull() }
                 ?: ThemeChoice.SYSTEM,
+            celebrationMode = prefs.getString(KEY_CELEBRATION_MODE, null)
+                ?.let { runCatching { CelebrationMode.valueOf(it) }.getOrNull() }
+                ?: CelebrationMode.FIREWORKS,
             exerciseOrderMode = prefs.getString(KEY_EXERCISE_ORDER, null)
                 ?.let { runCatching { ExerciseOrderMode.valueOf(it) }.getOrNull() }
                 ?: ExerciseOrderMode.MANUAL,
@@ -177,9 +175,7 @@ class SettingsRepository(context: Context) {
             userName = userName,
             userAge = userAge,
             isOnboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false) ||
-                userName.isNotBlank(),
-            lastSmallCelebrationEpochDay = prefs.getLong(KEY_LAST_SMALL_CELEBRATION, -1L),
-            lastBigCelebrationEpochDay = prefs.getLong(KEY_LAST_BIG_CELEBRATION, -1L)
+                userName.isNotBlank()
         )
     }
 
@@ -193,6 +189,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_TRACKING_START = "plan_tracking_start"
         private const val KEY_PLAN_FILLED_THROUGH = "plan_filled_through"
         private const val KEY_THEME = "theme"
+        private const val KEY_CELEBRATION_MODE = "celebration_mode"
         private const val KEY_EXERCISE_ORDER = "exercise_order_mode"
         private const val KEY_COMPLETED_MODE = "completed_entries_mode"
         private const val KEY_WINTER_MODE = "winter_mode"
@@ -205,7 +202,5 @@ class SettingsRepository(context: Context) {
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_USER_AGE = "user_age"
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
-        private const val KEY_LAST_SMALL_CELEBRATION = "last_small_celebration_day"
-        private const val KEY_LAST_BIG_CELEBRATION = "last_big_celebration_day"
     }
 }

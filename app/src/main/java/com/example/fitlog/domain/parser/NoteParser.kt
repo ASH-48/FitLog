@@ -16,9 +16,10 @@ import kotlin.math.roundToLong
  * Построчный парсер тренировочного дневника.
  *
  * Поддерживает:
- *  - даты `DD.MM` (год выводится последовательно; первая дата без явного
- *    [startYear] получает ближайший к [today] год, затем год растёт при
- *    переходе месяца назад, например `31.12` -> `01.01`);
+ *  - даты `DD.MM` и `DD.MM.YYYY` (для дат без года год выводится
+ *    последовательно; первая дата без явного [startYear] получает ближайший
+ *    к [today] год, затем год растёт при переходе месяца назад, например
+ *    `31.12` -> `01.01`);
  *  - даты без месяца `01` -> берётся месяц предыдущей даты, день помечается ambiguousDate;
  *  - диапазоны `10-15.06 сборы`;
  *  - записи `A/B`, `/B`, `A`, `(10)`, `(20)(20)`, алиасы упражнений;
@@ -70,11 +71,21 @@ class NoteParser(
         val match = FULL_DATE.matchEntire(line) ?: return false
         val day = match.groupValues[1].toInt()
         val month = match.groupValues[2].toInt()
-        val status = statusOf(match.groupValues[3])
+        val explicitYear = match.groupValues[3].takeIf { it.isNotEmpty() }?.toInt()
+        val status = statusOf(match.groupValues[4])
 
-        val date = resolveFullDate(day, month)
+        val date = if (explicitYear != null) {
+            dateOrNull(explicitYear, month, day)
+        } else {
+            resolveFullDate(day, month)
+        }
         if (date == null) {
-            unrecognized += UnrecognizedLine(line, "Некорректная дата: $day.$month", currentDate)
+            val label = if (explicitYear != null) {
+                "$day.$month.$explicitYear"
+            } else {
+                "$day.$month"
+            }
+            unrecognized += UnrecognizedLine(line, "Некорректная дата: $label", currentDate)
             return true
         }
 
@@ -277,10 +288,17 @@ class NoteParser(
 
         val exercise = catalog.exercisesById[exerciseId]
         val unit = exercise?.unit ?: ExerciseUnit.REPS
+        val timeFormat = exercise?.timeFormat ?: TimeFormat.MINUTES_SECONDS
 
-        val done = if (doneRaw.isBlank()) 0 else parseUnitNumber(doneRaw, unit) ?: return null
-        val planned = plannedRaw?.let { parseUnitNumber(it, unit) ?: return null }
-        val debtApplied = debtAppliedRaw.map { parseUnitNumber(it, unit) ?: return null }
+        val done = if (doneRaw.isBlank()) {
+            0
+        } else {
+            parseUnitNumber(doneRaw, unit, timeFormat) ?: return null
+        }
+        val planned = plannedRaw?.let { parseUnitNumber(it, unit, timeFormat) ?: return null }
+        val debtApplied = debtAppliedRaw.map {
+            parseUnitNumber(it, unit, timeFormat) ?: return null
+        }
 
         if (status != DayStatus.NONE) day(date).status = status
 
@@ -289,7 +307,7 @@ class NoteParser(
             exerciseId = exerciseId,
             exerciseName = exercise?.name,
             exerciseUnit = exercise?.unit,
-            exerciseTimeFormat = exercise?.timeFormat ?: TimeFormat.MINUTES_SECONDS,
+            exerciseTimeFormat = timeFormat,
             done = done,
             planned = planned,
             debtApplied = debtApplied,
@@ -300,16 +318,21 @@ class NoteParser(
     /**
      * Число из заметки -> значение в БД (Long).
      * Километры хранятся десятыми долями, поэтому "2.5" -> 25.
-     * Время хранится в миллисекундах: "01:30" -> 90000, "90" -> 90000 (секунды).
+     * Время хранится в миллисекундах: "01:30" -> 90000, "90" -> 90000 (секунды);
+     * для HOURS_MINUTES "01:30" — это часы:минуты.
      * Для остальных единиц дробное число недопустимо.
      */
-    private fun parseUnitNumber(text: String, unit: ExerciseUnit): Long? {
+    private fun parseUnitNumber(
+        text: String,
+        unit: ExerciseUnit,
+        timeFormat: TimeFormat = TimeFormat.MINUTES_SECONDS
+    ): Long? {
         if (text.isBlank()) return null
         return when (unit) {
             ExerciseUnit.KILOMETERS ->
                 text.replace(',', '.').toDoubleOrNull()?.times(10)?.roundToLong()
 
-            ExerciseUnit.TIME -> TimeFormatUtils.parseTimeTokenToMillis(text)
+            ExerciseUnit.TIME -> TimeFormatUtils.parseTimeTokenToMillis(text, timeFormat)
 
             else -> {
                 if (text.contains('.') || text.contains(',')) return null
@@ -361,7 +384,7 @@ class NoteParser(
         /** Актуальный год для новых заметок (без жёсткой привязки к 2025). */
         val DEFAULT_START_YEAR: Int get() = LocalDate.now().year
 
-        private val FULL_DATE = Regex("""^(\d{1,2})\.(\d{1,2})(?:\s*(✅|⭕))?$""")
+        private val FULL_DATE = Regex("""^(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?(?:\s*(✅|⭕))?$""")
         private val DAY_ONLY = Regex("""^(\d{1,2})(?:\s*(✅|⭕))?$""")
         private val RANGE = Regex("""^(\d{1,2})\s*-\s*(\d{1,2})\.(\d{1,2})(?:\s+(.*))?$""")
         private const val NUMBER =

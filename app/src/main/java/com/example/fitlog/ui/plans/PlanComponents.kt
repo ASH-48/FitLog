@@ -181,6 +181,7 @@ internal fun PlanExerciseDialog(
     }
     val selectedExercise = exercises.firstOrNull { it.id == exerciseId }
     val selectedUnit = selectedExercise?.unit ?: ExerciseUnit.REPS
+    val selectedTimeFormat = selectedExercise?.timeFormat ?: TimeFormat.MINUTES_SECONDS
     val isTime = selectedUnit == ExerciseUnit.TIME
     var repsText by remember {
         mutableStateOf(
@@ -195,7 +196,11 @@ internal fun PlanExerciseDialog(
     var expanded by remember { mutableStateOf(false) }
 
     val parsedValue: Long? = if (isTime) {
-        if (repsTime.isBlank()) null else repsTime.toMillis()
+        if (repsTime.isBlank(selectedTimeFormat)) {
+            null
+        } else {
+            repsTime.toMillis(selectedTimeFormat)
+        }
     } else {
         parseUnitValue(repsText, selectedUnit)
     }
@@ -234,8 +239,15 @@ internal fun PlanExerciseDialog(
                     }
                 }
                 if (isTime) {
-                    Text("Значение (Мин : Сек : Мс)", style = MaterialTheme.typography.labelLarge)
-                    TimeFieldsInput(state = repsTime)
+                    Text(
+                        text = when (selectedTimeFormat) {
+                            TimeFormat.HOURS_MINUTES -> "Значение (Час : Мин)"
+                            TimeFormat.HOURS_MINUTES_SECONDS -> "Значение (Час : Мин : Сек)"
+                            else -> "Значение (Мин : Сек : Мс)"
+                        },
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    TimeFieldsInput(state = repsTime, format = selectedTimeFormat)
                 } else {
                     OutlinedTextField(
                         value = repsText,

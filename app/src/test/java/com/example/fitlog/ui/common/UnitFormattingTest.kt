@@ -34,6 +34,26 @@ class UnitFormattingTest {
             "01:30.250",
             formatUnitValue(90_250L, ExerciseUnit.TIME, TimeFormat.WITH_MILLIS)
         )
+        assertEquals(
+            "01:30.250",
+            formatUnitValue(90_250L, ExerciseUnit.TIME, TimeFormat.MINUTES_SECONDS_MILLIS)
+        )
+    }
+
+    @Test
+    fun `hours and minutes time format displays hh mm`() {
+        assertEquals(
+            "01:39",
+            formatUnitValue(5_940_000L, ExerciseUnit.TIME, TimeFormat.HOURS_MINUTES)
+        )
+        assertEquals(
+            "01:39 / 00:40",
+            formatPair(5_940_000L, 2_400_000L, ExerciseUnit.TIME, TimeFormat.HOURS_MINUTES)
+        )
+        assertEquals(
+            "1:39:00",
+            formatUnitValue(5_940_000L, ExerciseUnit.TIME, TimeFormat.HOURS_MINUTES_SECONDS)
+        )
     }
 
     @Test

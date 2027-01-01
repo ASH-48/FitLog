@@ -11,27 +11,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -45,74 +36,52 @@ import com.example.fitlog.ui.common.DayDateFormat
 import com.example.fitlog.ui.common.SnowCapped
 import com.example.fitlog.ui.common.formatValueWithUnit
 import java.time.LocalDate
-import kotlinx.coroutines.flow.receiveAsFlow
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Список долгов (без собственного Scaffold): встраивается как подвкладка
+ * в раздел «Статистика».
+ */
 @Composable
-fun DebtScreen(
-    viewModel: DebtViewModel,
-    resetRequests: kotlinx.coroutines.channels.ReceiveChannel<Unit>? = null
+fun DebtContent(
+    state: DebtUiState,
+    listState: LazyListState,
+    onSelectExercise: (ExerciseDebtUi) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val state by viewModel.uiState.collectAsState()
-    var selectedExercise by remember { mutableStateOf<ExerciseDebtUi?>(null) }
-    val listState = rememberLazyListState()
-
-    LaunchedEffect(resetRequests) {
-        resetRequests?.let { channel ->
-            channel.receiveAsFlow().collect {
-                runCatching { listState.animateScrollToItem(0) }
+    if (state.isLoading) {
+        Box(
+            modifier = modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator()
+        }
+    } else {
+        LazyColumn(
+            state = listState,
+            modifier = modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                TotalDebtCard(
+                    totals = state.totalsByUnit,
+                    timeFormat = state.totalTimeFormat,
+                    debtMode = state.debtMode,
+                    winterMode = state.winterMode
+                )
+            }
+            items(state.debts, key = { it.exerciseId }) { debt ->
+                DebtRow(debtUi = debt, winterMode = state.winterMode, onClick = { onSelectExercise(debt) })
+            }
+            item {
+                Text(
+                    text = "Долг считается по записям «сделано/план» отдельно для каждого упражнения. " +
+                        "Маркеры ✅ и ⭕ на расчёт не влияют. Нажмите на упражнение, чтобы увидеть историю.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.outline
+                )
             }
         }
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(title = { Text("Долги") })
-        }
-    ) { padding ->
-        if (state.isLoading) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator()
-            }
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item {
-                    TotalDebtCard(
-                        totals = state.totalsByUnit,
-                        timeFormat = state.totalTimeFormat,
-                        debtMode = state.debtMode,
-                        winterMode = state.winterMode
-                    )
-                }
-                items(state.debts, key = { it.exerciseId }) { debt ->
-                    DebtRow(debtUi = debt, winterMode = state.winterMode, onClick = { selectedExercise = debt })
-                }
-                item {
-                    Text(
-                        text = "Долг считается по записям «сделано/план» отдельно для каждого упражнения. " +
-                            "Маркеры ✅ и ⭕ на расчёт не влияют. Нажмите на упражнение, чтобы увидеть историю.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.outline
-                    )
-                }
-            }
-        }
-    }
-
-    selectedExercise?.let { exercise ->
-        DebtHistoryDialog(
-            exercise = exercise,
-            events = state.history[exercise.exerciseId].orEmpty(),
-            onDismiss = { selectedExercise = null }
-        )
     }
 }
 
@@ -199,7 +168,7 @@ private fun DebtRow(debtUi: ExerciseDebtUi, winterMode: Boolean, onClick: () -> 
 }
 
 @Composable
-private fun DebtHistoryDialog(
+internal fun DebtHistoryDialog(
     exercise: ExerciseDebtUi,
     events: List<DebtEvent>,
     onDismiss: () -> Unit

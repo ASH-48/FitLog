@@ -61,10 +61,13 @@ import com.example.fitlog.domain.model.CompletedEntriesMode
 import com.example.fitlog.domain.model.Exercise
 import com.example.fitlog.domain.model.ExerciseOrderMode
 import com.example.fitlog.domain.model.ExerciseUnit
+import com.example.fitlog.domain.model.TimeFormat
 import com.example.fitlog.domain.model.TimeFormatUtils
 import com.example.fitlog.domain.model.TodayFilterMode
 import com.example.fitlog.ui.common.ConfettiOverlay
 import com.example.fitlog.ui.common.ConfettiTrigger
+import com.example.fitlog.ui.common.FireworksOverlay
+import com.example.fitlog.ui.common.FireworksTrigger
 import com.example.fitlog.ui.common.DayDateFormat
 import com.example.fitlog.ui.common.ShortDayDateFormat
 import com.example.fitlog.ui.common.SnowCap
@@ -96,12 +99,48 @@ fun TodayScreen(
     var showAddExercise by remember { mutableStateOf(false) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var confettiTrigger by remember { mutableStateOf<ConfettiTrigger?>(null) }
+    var fireworksTrigger by remember { mutableStateOf<FireworksTrigger?>(null) }
+    // События, пришедшие при открытом диалоге (например, точный ввод значения):
+    // запускаем после его закрытия, чтобы эффекты не играли незаметно
+    // под затемнением окна.
+    var pendingConfetti by remember { mutableStateOf<ConfettiTrigger?>(null) }
+    var pendingFireworks by remember { mutableStateOf<FireworksTrigger?>(null) }
 
     val lazyListState = rememberLazyListState()
 
+    fun anyBlockingDialogOpen(): Boolean = exactInputFor != null || showAddExercise
+
     LaunchedEffect(Unit) {
         viewModel.confettiEvents.collect { event ->
-            confettiTrigger = event
+            if (anyBlockingDialogOpen()) {
+                pendingConfetti = event
+            } else {
+                confettiTrigger = event
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.fireworksEvents.collect { event ->
+            if (anyBlockingDialogOpen()) {
+                pendingFireworks = event
+            } else {
+                fireworksTrigger = event
+            }
+        }
+    }
+
+    // Все диалоги закрыты — запускаем отложенные эффекты.
+    LaunchedEffect(exactInputFor, showAddExercise) {
+        if (!anyBlockingDialogOpen()) {
+            pendingConfetti?.let {
+                confettiTrigger = it
+                pendingConfetti = null
+            }
+            pendingFireworks?.let {
+                fireworksTrigger = it
+                pendingFireworks = null
+            }
         }
     }
 
@@ -361,10 +400,16 @@ fun TodayScreen(
         }
     }
 
+    // Праздничные эффекты: самый верхний слой, не перехватывают касания.
     ConfettiOverlay(
         trigger = confettiTrigger,
         modifier = Modifier.fillMaxSize(),
         onFinished = { confettiTrigger = null }
+    )
+    FireworksOverlay(
+        trigger = fireworksTrigger,
+        modifier = Modifier.fillMaxSize(),
+        onFinished = { fireworksTrigger = null }
     )
     }
 
@@ -372,6 +417,7 @@ fun TodayScreen(
         ExactInputDialog(
             exerciseName = item.exercise.name,
             unit = item.exercise.unit,
+            timeFormat = item.exercise.timeFormat,
             initialDone = item.done,
             initialPlan = item.planned,
             doneEnabled = !state.date.isAfter(LocalDate.now()),
@@ -708,6 +754,7 @@ private fun StopwatchControls(
 private fun ExactInputDialog(
     exerciseName: String,
     unit: ExerciseUnit,
+    timeFormat: TimeFormat,
     initialDone: Long,
     initialPlan: Long?,
     doneEnabled: Boolean = true,
@@ -745,10 +792,11 @@ private fun ExactInputDialog(
                     TimeFieldsInput(
                         state = doneTime,
                         enabled = doneEnabled,
-                        minutesFocusRequester = focusRequester
+                        firstFieldFocusRequester = focusRequester,
+                        format = timeFormat
                     )
                     Text("План (пусто = нет)", style = MaterialTheme.typography.labelLarge)
-                    TimeFieldsInput(state = planTime)
+                    TimeFieldsInput(state = planTime, format = timeFormat)
                 } else {
                     OutlinedTextField(
                         value = doneText,
@@ -774,8 +822,12 @@ private fun ExactInputDialog(
                 onClick = {
                     if (isTime) {
                         onConfirm(
-                            doneTime.toMillis(),
-                            if (planTime.isBlank()) null else planTime.toMillis()
+                            doneTime.toMillis(timeFormat),
+                            if (planTime.isBlank(timeFormat)) {
+                                null
+                            } else {
+                                planTime.toMillis(timeFormat)
+                            }
                         )
                     } else {
                         onConfirm(

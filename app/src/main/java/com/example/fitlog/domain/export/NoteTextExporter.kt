@@ -16,7 +16,7 @@ import java.time.format.DateTimeFormatter
  */
 object NoteTextExporter {
 
-    private val DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM")
+    private val DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
     fun export(
         days: List<DayRecord>,

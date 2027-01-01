@@ -7,6 +7,7 @@ import com.example.fitlog.data.repository.WorkoutRepository
 import com.example.fitlog.data.backup.BackupRepository
 import com.example.fitlog.data.settings.SettingsRepository
 import com.example.fitlog.domain.model.AppSettings
+import com.example.fitlog.domain.model.CelebrationMode
 import com.example.fitlog.domain.model.DebtMode
 import com.example.fitlog.domain.model.Exercise
 import com.example.fitlog.domain.model.ExerciseUnit
@@ -181,6 +182,10 @@ class PlansViewModel(
 
     fun setTheme(theme: ThemeChoice) {
         settingsRepository.setTheme(theme)
+    }
+
+    fun setCelebrationMode(mode: CelebrationMode) {
+        settingsRepository.setCelebrationMode(mode)
     }
 
     fun setWinterMode(enabled: Boolean) {

@@ -38,6 +38,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.fitlog.domain.model.Exercise
 import com.example.fitlog.domain.model.ExerciseUnit
+import com.example.fitlog.domain.model.TimeFormat
 import com.example.fitlog.ui.common.DayDateFormat
 import com.example.fitlog.ui.common.DropdownField
 import com.example.fitlog.ui.common.TimeFieldsInput
@@ -108,15 +109,17 @@ fun EntryEditorSheet(
     var noteText by remember { mutableStateOf(initial.note.orEmpty()) }
     var showDatePicker by remember { mutableStateOf(false) }
 
-    val unit = exercises.firstOrNull { it.id == exerciseId }?.unit ?: ExerciseUnit.REPS
+    val selectedExercise = exercises.firstOrNull { it.id == exerciseId }
+    val unit = selectedExercise?.unit ?: ExerciseUnit.REPS
+    val timeFormat = selectedExercise?.timeFormat ?: TimeFormat.MINUTES_SECONDS
     val isTimeUnit = unit == ExerciseUnit.TIME
     val done = if (isTimeUnit) {
-        if (doneTime.isBlank()) null else doneTime.toMillis()
+        if (doneTime.isBlank(timeFormat)) null else doneTime.toMillis(timeFormat)
     } else {
         parseUnitValue(doneText, unit)
     }
     val planned = if (isTimeUnit) {
-        if (plannedTime.isBlank()) null else plannedTime.toMillis()
+        if (plannedTime.isBlank(timeFormat)) null else plannedTime.toMillis(timeFormat)
     } else {
         parseUnitValue(plannedText, unit)
     }
@@ -193,8 +196,13 @@ fun EntryEditorSheet(
                     if (newId != exerciseId) {
                         val oldDone = done
                         val oldPlanned = planned
+                        val oldFormat = timeFormat
                         val oldBrackets = if (isTimeUnit) {
-                            if (bracketsTime.isBlank()) null else bracketsTime.toMillis()
+                            if (bracketsTime.isBlank(oldFormat)) {
+                                null
+                            } else {
+                                bracketsTime.toMillis(oldFormat)
+                            }
                         } else {
                             parseUnitValue(bracketsText, unit)
                         }
@@ -219,10 +227,11 @@ fun EntryEditorSheet(
                 Text("Сделано", style = MaterialTheme.typography.labelLarge)
                 TimeFieldsInput(
                     state = doneTime,
-                    minutesFocusRequester = doneFocusRequester
+                    firstFieldFocusRequester = doneFocusRequester,
+                    format = timeFormat
                 )
                 Text("План (пусто = нет)", style = MaterialTheme.typography.labelLarge)
-                TimeFieldsInput(state = plannedTime)
+                TimeFieldsInput(state = plannedTime, format = timeFormat)
             } else {
                 val keyboardType = if (unit == ExerciseUnit.KILOMETERS) {
                     KeyboardType.Decimal
@@ -278,7 +287,7 @@ fun EntryEditorSheet(
                         text = "Скобки долга (пусто = нет)",
                         style = MaterialTheme.typography.labelLarge
                     )
-                    TimeFieldsInput(state = bracketsTime)
+                    TimeFieldsInput(state = bracketsTime, format = timeFormat)
                     Text(
                         text = "Опционально, для старых импортированных записей",
                         style = MaterialTheme.typography.bodySmall,
@@ -310,7 +319,11 @@ fun EntryEditorSheet(
                 onClick = {
                     val applied = if (mode is EntryEditorMode.Edit) {
                         val parsedBrackets = if (isTimeUnit) {
-                            if (bracketsTime.isBlank()) null else bracketsTime.toMillis()
+                            if (bracketsTime.isBlank(timeFormat)) {
+                                null
+                            } else {
+                                bracketsTime.toMillis(timeFormat)
+                            }
                         } else {
                             parseUnitValue(bracketsText, unit)
                         }

@@ -54,6 +54,45 @@ class NoteParserTest {
     }
 
     @Test
+    fun `parses dates with explicit year across year boundary`() {
+        val result = NoteParser(catalog).parse(
+            """
+            31.12.2026
+            10
+            01.01.2027
+            20
+            """.trimIndent()
+        )
+
+        assertEquals(
+            listOf(LocalDate.of(2026, 12, 31), LocalDate.of(2027, 1, 1)),
+            result.days.map { it.date }
+        )
+        assertTrue(result.unrecognizedLines.isEmpty())
+    }
+
+    @Test
+    fun `explicit year overrides start year`() {
+        val result = NoteParser(catalog, startYear = 2020).parse(
+            """
+            15.03.2024
+            10
+            """.trimIndent()
+        )
+        assertEquals(LocalDate.of(2024, 3, 15), result.days.single().date)
+    }
+
+    @Test
+    fun `invalid explicit year date is unrecognized`() {
+        val result = NoteParser(catalog).parse("31.02.2026")
+
+        assertTrue(result.days.isEmpty())
+        val unrecognized = result.unrecognizedLines.single()
+        assertEquals("31.02.2026", unrecognized.rawLine)
+        assertTrue(unrecognized.reason.startsWith("Некорректная дата"))
+    }
+
+    @Test
     fun `single number has no plan`() {
         val entry = NoteParser(catalog, startYear = 2025).parse(
             """

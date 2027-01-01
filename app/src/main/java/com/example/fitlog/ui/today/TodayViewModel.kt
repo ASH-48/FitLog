@@ -9,6 +9,7 @@ import com.example.fitlog.data.settings.SettingsRepository
 import com.example.fitlog.data.settings.StoredStopwatch
 import com.example.fitlog.data.settings.StopwatchStore
 import com.example.fitlog.domain.model.AppSettings
+import com.example.fitlog.domain.model.CelebrationMode
 import com.example.fitlog.domain.model.CompletedEntriesMode
 import com.example.fitlog.domain.model.DebtMode
 import com.example.fitlog.domain.model.EntryRecord
@@ -23,6 +24,7 @@ import com.example.fitlog.domain.usecase.CalculateDebtUseCase
 import com.example.fitlog.domain.usecase.CalculateTikTokPenaltyUseCase
 import com.example.fitlog.domain.usecase.toDebtEntry
 import com.example.fitlog.ui.common.ConfettiTrigger
+import com.example.fitlog.ui.common.FireworksTrigger
 import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -102,6 +104,7 @@ data class TodayUiState(
     val allPlannedCompleted: Boolean = false,
     val plannedIds: Set<Long> = emptySet(),
     val completedPlannedIds: Set<Long> = emptySet(),
+    val celebrationMode: CelebrationMode = CelebrationMode.FIREWORKS,
     val isLoading: Boolean = true
 )
 
@@ -182,6 +185,8 @@ class TodayViewModel(
 
     private val _confettiEvents = MutableSharedFlow<ConfettiTrigger>(extraBufferCapacity = 4)
     val confettiEvents = _confettiEvents.asSharedFlow()
+    private val _fireworksEvents = MutableSharedFlow<FireworksTrigger>(extraBufferCapacity = 4)
+    val fireworksEvents = _fireworksEvents.asSharedFlow()
     private var confettiCounter = 0L
     private var celebrationDay: LocalDate? = null
     private var lastCelebrationSnapshot: CelebrationSnapshot? = null
@@ -497,7 +502,9 @@ class TodayViewModel(
     /**
      * Следит за выполнением плана на сегодня и выдаёт одноразовые события
      * салюта. Работает только для текущего дня: при просмотре других дат
-     * и при первом снимке после загрузки ничего не запускает.
+     * и при первом снимке после загрузки ничего не запускает. Блокировки
+     * «один раз в день» нет — салют срабатывает на каждый переход
+     * «не выполнено → выполнено» (см. [decideCelebration]).
      */
     private fun detectCelebration(state: TodayUiState) {
         if (state.isLoading) return
@@ -518,33 +525,26 @@ class TodayViewModel(
         }
         val previous = lastCelebrationSnapshot
         lastCelebrationSnapshot = current
-        val epochDay = today.toEpochDay()
-        val settings = settingsRepository.settings.value
-        val smallFired = settings.lastSmallCelebrationEpochDay == epochDay
-        val bigFired = settings.lastBigCelebrationEpochDay == epochDay
-        val decision = decideCelebration(
+        val effect = decideCelebration(
             previous = previous,
             current = current,
-            smallFiredToday = smallFired,
-            bigFiredToday = bigFired
-        )
-        if (decision.smallFiredToday != smallFired || decision.bigFiredToday != bigFired) {
-            settingsRepository.setCelebrationMarks(
-                smallEpochDay = if (decision.smallFiredToday) {
-                    epochDay
-                } else {
-                    settings.lastSmallCelebrationEpochDay
-                },
-                bigEpochDay = if (decision.bigFiredToday) {
-                    epochDay
-                } else {
-                    settings.lastBigCelebrationEpochDay
-                }
+            mode = state.celebrationMode
+        ) ?: return
+        effect.confettiMillis?.let { millis ->
+            confettiCounter += 1L
+            _confettiEvents.tryEmit(
+                ConfettiTrigger(
+                    id = confettiCounter,
+                    durationMillis = millis,
+                    particleCount = effect.confettiParticles
+                )
             )
         }
-        decision.event?.let { kind ->
+        effect.fireworksMillis?.let { millis ->
             confettiCounter += 1L
-            _confettiEvents.tryEmit(ConfettiTrigger(id = confettiCounter, kind = kind))
+            _fireworksEvents.tryEmit(
+                FireworksTrigger(id = confettiCounter, durationMillis = millis)
+            )
         }
     }
 
@@ -595,6 +595,7 @@ class TodayViewModel(
             allPlannedCompleted = celebration.allPlannedCompleted,
             plannedIds = celebration.plannedIds,
             completedPlannedIds = celebration.completedIds,
+            celebrationMode = data.settings.celebrationMode,
             isLoading = false
         )
     }

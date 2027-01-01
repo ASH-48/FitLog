@@ -69,10 +69,10 @@ class DebtViewModel(
                 .mapValues { (_, debts) -> debts.sum() },
             totalTimeFormat = if (
                 exercises.any {
-                    it.unit == ExerciseUnit.TIME && it.timeFormat == TimeFormat.WITH_MILLIS
+                    it.unit == ExerciseUnit.TIME && it.timeFormat.hasMillis
                 }
             ) {
-                TimeFormat.WITH_MILLIS
+                TimeFormat.MINUTES_SECONDS_MILLIS
             } else {
                 TimeFormat.MINUTES_SECONDS
             },

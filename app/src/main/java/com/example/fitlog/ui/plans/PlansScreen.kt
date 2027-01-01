@@ -65,6 +65,7 @@ import com.example.fitlog.domain.model.DebtMode
 import com.example.fitlog.domain.model.Exercise
 import com.example.fitlog.domain.model.PlanScope
 import com.example.fitlog.domain.model.ScheduleMode
+import com.example.fitlog.domain.model.CelebrationMode
 import com.example.fitlog.domain.model.ThemeChoice
 import com.example.fitlog.ui.common.DropdownField
 import com.example.fitlog.ui.common.SnowCapped
@@ -181,6 +182,37 @@ fun PlansScreen(
             item { SectionHeader("Тема оформления") }
             item {
                 ThemePicker(current = state.settings.theme, onSelect = viewModel::setTheme)
+            }
+            item {
+                DropdownField(
+                    label = "Эффекты выполнения",
+                    selected = state.settings.celebrationMode,
+                    options = listOf(
+                        CelebrationMode.NONE to "Нет",
+                        CelebrationMode.SUBTLE to "Поменьше",
+                        CelebrationMode.RICH to "Побольше",
+                        CelebrationMode.FIREWORKS to "Конфетти и салюты"
+                    ),
+                    onSelect = viewModel::setCelebrationMode
+                )
+            }
+            item {
+                Text(
+                    text = when (state.settings.celebrationMode) {
+                        CelebrationMode.NONE ->
+                            "Праздничные эффекты при выполнении плана отключены"
+                        CelebrationMode.SUBTLE ->
+                            "Лёгкое конфетти при выполнении упражнения и всего плана"
+                        CelebrationMode.RICH ->
+                            "Яркое конфетти при выполнении упражнения, " +
+                                "большой залп за закрытие всего плана на день"
+                        CelebrationMode.FIREWORKS ->
+                            "Конфетти за упражнение и многозалповый салют " +
+                                "за закрытие всего плана на день"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.outline
+                )
             }
             item {
                 SnowCapped(enabled = state.settings.winterMode, modifier = Modifier.fillMaxWidth()) {

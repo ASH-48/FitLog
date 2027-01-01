@@ -18,6 +18,8 @@ data class AppSettings(
     /** Последний день, по который пропущенные планы уже обработаны. */
     val planFilledThroughEpochDay: Long = planTrackingStartEpochDay - 1,
     val theme: ThemeChoice = ThemeChoice.SYSTEM,
+    /** Режим праздничных эффектов при выполнении плана. */
+    val celebrationMode: CelebrationMode = CelebrationMode.FIREWORKS,
     val notificationsEnabled: Boolean = false,
     val reminderHour: Int = 19,
     val reminderMinute: Int = 0,
@@ -33,10 +35,7 @@ data class AppSettings(
     /** Имя пользователя для приветствий; пустое — онбординг ещё не пройден. */
     val userName: String = "",
     val userAge: Int? = null,
-    val isOnboardingCompleted: Boolean = false,
-    /** День (epochDay), в который уже показан малый/большой салют. */
-    val lastSmallCelebrationEpochDay: Long = -1L,
-    val lastBigCelebrationEpochDay: Long = -1L
+    val isOnboardingCompleted: Boolean = false
 )
 
 fun isWinterMonth(date: LocalDate): Boolean =

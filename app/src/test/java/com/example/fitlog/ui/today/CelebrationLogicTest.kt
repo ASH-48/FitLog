@@ -1,7 +1,7 @@
 package com.example.fitlog.ui.today
 
+import com.example.fitlog.domain.model.CelebrationMode
 import com.example.fitlog.domain.model.Exercise
-import com.example.fitlog.ui.common.ConfettiKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -53,86 +53,125 @@ class CelebrationLogicTest {
     fun `baseline snapshot never fires celebration`() {
         val current = CelebrationSnapshot(plannedIds = setOf(1L), completedIds = setOf(1L))
 
-        val decision = decideCelebration(
-            previous = null,
-            current = current,
-            smallFiredToday = false,
-            bigFiredToday = false
-        )
-
-        assertNull(decision.event)
-        assertFalse(decision.smallFiredToday)
-        assertFalse(decision.bigFiredToday)
+        assertNull(decideCelebration(previous = null, current, CelebrationMode.FIREWORKS))
     }
 
     @Test
-    fun `first exercise completion fires small salute once per day`() {
+    fun `none mode never fires celebration`() {
+        val previous = CelebrationSnapshot(plannedIds = setOf(1L), completedIds = emptySet())
+        val current = CelebrationSnapshot(plannedIds = setOf(1L), completedIds = setOf(1L))
+
+        assertNull(decideCelebration(previous, current, CelebrationMode.NONE))
+    }
+
+    @Test
+    fun `exercise completion fires confetti for full plan mode`() {
         val previous = CelebrationSnapshot(plannedIds = setOf(1L, 2L), completedIds = emptySet())
         val current = CelebrationSnapshot(plannedIds = setOf(1L, 2L), completedIds = setOf(1L))
 
-        val first = decideCelebration(previous, current, false, false)
-        assertEquals(ConfettiKind.SMALL, first.event)
-        assertTrue(first.smallFiredToday)
-        assertFalse(first.bigFiredToday)
+        val effect = decideCelebration(previous, current, CelebrationMode.FIREWORKS)
 
-        val repeated = decideCelebration(current, current, true, false)
-        assertNull(repeated.event)
+        assertEquals(2_200L, effect?.confettiMillis)
+        assertEquals(confettiParticleCount(CelebrationMode.FIREWORKS, CelebrationReason.EXERCISE), effect?.confettiParticles)
+        assertNull(effect?.fireworksMillis)
     }
 
     @Test
-    fun `completing all planned exercises fires big fireworks with priority`() {
-        val previous = CelebrationSnapshot(plannedIds = setOf(1L), completedIds = emptySet())
-        val current = CelebrationSnapshot(plannedIds = setOf(1L), completedIds = setOf(1L))
+    fun `full plan completion in fireworks mode fires confetti and fireworks`() {
+        val previous = CelebrationSnapshot(plannedIds = setOf(1L, 2L), completedIds = setOf(1L))
+        val current = CelebrationSnapshot(plannedIds = setOf(1L, 2L), completedIds = setOf(1L, 2L))
 
-        val decision = decideCelebration(previous, current, false, false)
+        val effect = decideCelebration(previous, current, CelebrationMode.FIREWORKS)
 
-        assertEquals(ConfettiKind.BIG, decision.event)
-        assertTrue(decision.smallFiredToday)
-        assertTrue(decision.bigFiredToday)
+        assertEquals(4_000L, effect?.confettiMillis)
+        assertEquals(
+            confettiParticleCount(CelebrationMode.FIREWORKS, CelebrationReason.FULL_PLAN),
+            effect?.confettiParticles
+        )
+        assertEquals(4_000L, effect?.fireworksMillis)
     }
 
     @Test
-    fun `big fireworks still fires after small salute when finishing remaining plan`() {
-        val start = CelebrationSnapshot(plannedIds = setOf(1L, 2L), completedIds = emptySet())
-        val oneDone = CelebrationSnapshot(plannedIds = setOf(1L, 2L), completedIds = setOf(1L))
-        val allDone = CelebrationSnapshot(plannedIds = setOf(1L, 2L), completedIds = setOf(1L, 2L))
+    fun `full plan completion in rich mode fires confetti without fireworks`() {
+        val previous = CelebrationSnapshot(plannedIds = setOf(1L, 2L), completedIds = setOf(1L))
+        val current = CelebrationSnapshot(plannedIds = setOf(1L, 2L), completedIds = setOf(1L, 2L))
 
-        val small = decideCelebration(start, oneDone, false, false)
-        assertEquals(ConfettiKind.SMALL, small.event)
+        val effect = decideCelebration(previous, current, CelebrationMode.RICH)
 
-        val big = decideCelebration(oneDone, allDone, small.smallFiredToday, small.bigFiredToday)
-        assertEquals(ConfettiKind.BIG, big.event)
-        assertTrue(big.bigFiredToday)
+        assertEquals(3_500L, effect?.confettiMillis)
+        assertEquals(150, effect?.confettiParticles)
+        assertNull(effect?.fireworksMillis)
     }
 
     @Test
-    fun `big fireworks is not repeated on the same day`() {
-        val previous = CelebrationSnapshot(plannedIds = setOf(1L), completedIds = emptySet())
-        val current = CelebrationSnapshot(plannedIds = setOf(1L), completedIds = setOf(1L))
+    fun `subtle mode uses lighter confetti`() {
+        val previous = CelebrationSnapshot(plannedIds = setOf(1L, 2L), completedIds = emptySet())
+        val current = CelebrationSnapshot(plannedIds = setOf(1L, 2L), completedIds = setOf(1L))
 
-        val decision = decideCelebration(previous, current, true, true)
+        val effect = decideCelebration(previous, current, CelebrationMode.SUBTLE)
 
-        assertNull(decision.event)
+        assertEquals(1_300L, effect?.confettiMillis)
+        assertEquals(36, effect?.confettiParticles)
+        assertNull(effect?.fireworksMillis)
     }
 
     @Test
-    fun `unchecking and completing again does not fire congrats twice`() {
+    fun `unchanged completed state does not fire again`() {
+        val state = CelebrationSnapshot(plannedIds = setOf(1L), completedIds = setOf(1L))
+
+        assertNull(decideCelebration(state, state, CelebrationMode.FIREWORKS))
+    }
+
+    @Test
+    fun `decreasing below plan fires nothing`() {
         val done = CelebrationSnapshot(plannedIds = setOf(1L), completedIds = setOf(1L))
         val undone = CelebrationSnapshot(plannedIds = setOf(1L), completedIds = emptySet())
 
-        val afterUndo = decideCelebration(done, undone, true, true)
-        assertNull(afterUndo.event)
-        val afterRedo = decideCelebration(undone, done, true, true)
-        assertNull(afterRedo.event)
+        assertNull(decideCelebration(done, undone, CelebrationMode.FIREWORKS))
     }
 
     @Test
-    fun `plan added and completed together fires big if all planned done`() {
+    fun `decreasing and completing again fires effect again`() {
+        // Один из нескольких плановых упражнений: сброшен и снова добит до плана.
+        val partial = CelebrationSnapshot(plannedIds = setOf(1L, 2L), completedIds = setOf(1L))
+        val undone = CelebrationSnapshot(plannedIds = setOf(1L, 2L), completedIds = emptySet())
+
+        assertNull(decideCelebration(partial, undone, CelebrationMode.FIREWORKS))
+        val effect = decideCelebration(undone, partial, CelebrationMode.FIREWORKS)
+        assertEquals(2_200L, effect?.confettiMillis)
+    }
+
+    @Test
+    fun `big fireworks fires again after undoing and redoing the whole plan`() {
+        val start = CelebrationSnapshot(plannedIds = setOf(1L, 2L), completedIds = emptySet())
+        val allDone = CelebrationSnapshot(plannedIds = setOf(1L, 2L), completedIds = setOf(1L, 2L))
+        val partlyUndone = CelebrationSnapshot(plannedIds = setOf(1L, 2L), completedIds = setOf(1L))
+
+        assertEquals(4_000L, decideCelebration(start, allDone, CelebrationMode.FIREWORKS)?.fireworksMillis)
+        assertNull(decideCelebration(allDone, partlyUndone, CelebrationMode.FIREWORKS))
+        assertEquals(4_000L, decideCelebration(partlyUndone, allDone, CelebrationMode.FIREWORKS)?.fireworksMillis)
+    }
+
+    @Test
+    fun `plan added and completed together fires full plan effect`() {
         val previous = CelebrationSnapshot(plannedIds = emptySet(), completedIds = emptySet())
         val current = CelebrationSnapshot(plannedIds = setOf(7L), completedIds = setOf(7L))
 
-        val decision = decideCelebration(previous, current, false, false)
+        val effect = decideCelebration(previous, current, CelebrationMode.FIREWORKS)
 
-        assertEquals(ConfettiKind.BIG, decision.event)
+        assertEquals(4_000L, effect?.fireworksMillis)
+    }
+
+    @Test
+    fun `particle counts grow with mode intensity`() {
+        assertTrue(
+            confettiParticleCount(CelebrationMode.SUBTLE, CelebrationReason.EXERCISE) <
+                confettiParticleCount(CelebrationMode.RICH, CelebrationReason.EXERCISE)
+        )
+        assertTrue(
+            confettiParticleCount(CelebrationMode.RICH, CelebrationReason.EXERCISE) <=
+                confettiParticleCount(CelebrationMode.RICH, CelebrationReason.FULL_PLAN)
+        )
+        assertEquals(0, confettiParticleCount(CelebrationMode.NONE, CelebrationReason.FULL_PLAN))
     }
 }

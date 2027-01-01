@@ -3,7 +3,7 @@ package com.example.fitlog.ui
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 
-enum class MainTab { TODAY, FEED, DEBT, SETTINGS }
+enum class MainTab { TODAY, FEED, STATS, SETTINGS }
 
 /**
  * Сигналы «пользователь повторно нажал активную вкладку».

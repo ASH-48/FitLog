@@ -75,7 +75,7 @@ class NoteTextExporterTest {
     fun `exports note format`() {
         assertEquals(
             """
-            05.01 ✅
+            05.01.2025 ✅
             45/60 биц (10)
             2.5/5 бег
             01:30 планка
